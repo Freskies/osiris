@@ -1,0 +1,7 @@
+.main {
+  max-inline-size: 48rem;
+  margin-inline: auto;
+  padding: 2rem 1rem;
+  color: #172527;
+  font-family: system-ui, sans-serif;
+}

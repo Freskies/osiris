@@ -1,0 +1,39 @@
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Locally installed agent skill
+/.agents/skills/modern-web-guidance/
+/skills-lock.json
+
+# Frontend dependencies and build output
+node_modules/
+/web/dist/
+/web/coverage/
+*.tsbuildinfo
+*.log
+
+# Go build and test output
+/bin/
+/api/bin/
+/api/osiris
+*.exe
+*.test
+*.prof
+coverage.out
+
+# Database dumps and local attachments
+*.dump
+*.sql.gz
+/db/backups/
+/storage/
+/api/storage/
+
+# Local IDE and OS files
+/.idea/
+/.vscode/
+.DS_Store
+Thumbs.db
