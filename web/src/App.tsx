@@ -2,6 +2,7 @@ import { Refine, useCustom } from "@refinedev/core";
 import routerProvider from "@refinedev/react-router";
 import { BrowserRouter, Link, Route, Routes } from "react-router";
 import { dataProvider } from "./dataProvider";
+import { Admin } from "./Admin";
 import styles from "./App.module.css";
 
 function Home() {
@@ -22,6 +23,7 @@ function Home() {
     <>
       <h1>Osiris</h1>
       <p role="status">API status: {status}</p>
+      <Link to="/admin">Admin status</Link>
     </>
   );
 }
@@ -33,6 +35,7 @@ export function App() {
         <main className={styles.main}>
           <Routes>
             <Route index element={<Home />} />
+            <Route path="admin" element={<Admin />} />
             <Route
               path="*"
               element={

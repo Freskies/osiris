@@ -1,0 +1,251 @@
+name: CI and staging
+
+on:
+  push:
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    name: API and PostgreSQL
+    needs: web
+    runs-on: ubuntu-latest
+    outputs:
+      artifact: ${{ steps.artifact.outputs.name }}
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: osiris
+          POSTGRES_PASSWORD: osiris_test
+          POSTGRES_DB: osiris_clean
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U osiris -d osiris_clean"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      CLEAN_URL: postgres://osiris:osiris_test@localhost:5432/osiris_clean?sslmode=disable
+      UPGRADE_URL: postgres://osiris:osiris_test@localhost:5432/osiris_upgrade?sslmode=disable
+      GOOSE_DRIVER: postgres
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.x'
+          cache-dependency-path: api/go.sum
+      - name: Test and build API
+        working-directory: api
+        run: |
+          go test ./...
+          go build ./cmd/osiris
+      - name: Build migration tool
+        run: go install -tags='no_clickhouse no_libsql no_mssql no_mysql no_sqlite3 no_vertica no_ydb' github.com/pressly/goose/v3/cmd/goose@v3.26.0
+      - name: Clean and upgrade PostgreSQL 17
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || (github.ref == 'refs/heads/main' && github.event.before) || 'origin/main' }}
+        run: |
+          GOOSE_DBSTRING="$CLEAN_URL" goose -dir db/migrations up
+          psql "$CLEAN_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE osiris_upgrade'
+          if [[ "$BASE_SHA" != "0000000000000000000000000000000000000000" ]]; then
+            git rev-parse --verify "$BASE_SHA^{commit}"
+            if git cat-file -e "$BASE_SHA:db/migrations"; then
+              mkdir "$RUNNER_TEMP/previous"
+              git archive "$BASE_SHA" db/migrations | tar -x -C "$RUNNER_TEMP/previous"
+              previous="$RUNNER_TEMP/previous/db/migrations"
+              if compgen -G "$previous/*.sql" > /dev/null; then
+                GOOSE_DBSTRING="$UPGRADE_URL" goose -dir "$previous" up
+              fi
+            fi
+          fi
+          # A pre-existing row verifies that upgrades preserve unrelated data.
+          psql "$UPGRADE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE TABLE IF NOT EXISTS ci_upgrade_fixture (id integer PRIMARY KEY);
+          INSERT INTO ci_upgrade_fixture VALUES (17);
+          SELECT to_regclass('app_users') IS NOT NULL AS has_users \gset
+          \if :has_users
+          INSERT INTO app_users VALUES ('prior-operator', decode(repeat('01', 16), 'hex'), decode(repeat('02', 32), 'hex'), false);
+          \endif
+          SQL
+          prior_users=$(psql "$UPGRADE_URL" -Atc "SELECT to_regclass('app_users') IS NOT NULL")
+          GOOSE_DBSTRING="$UPGRADE_URL" goose -dir db/migrations up
+          test "$(psql "$UPGRADE_URL" -Atc 'SELECT id FROM ci_upgrade_fixture')" = 17
+          if [[ "$prior_users" == t ]]; then
+            test "$(psql "$UPGRADE_URL" -Atc "SELECT username FROM app_users WHERE username = 'prior-operator'")" = prior-operator
+          fi
+          cd api
+          TEST_DATABASE_URL="$CLEAN_URL" go test -count=1 ./...
+          TEST_DATABASE_URL="$UPGRADE_URL" go test -count=1 ./...
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.web.outputs.artifact }}
+          path: web/dist
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Browser smoke with development login
+        working-directory: web
+        env:
+          DATABASE_URL: ${{ env.CLEAN_URL }}
+          WEB_DIR: ${{ github.workspace }}/web/dist
+          SESSION_SECURE: 'false'
+          SMOKE_PASSWORD: admin
+        run: |
+          npm ci
+          npx --no-install playwright install --with-deps chromium
+          ../api/osiris &
+          trap 'kill "$!"' EXIT
+          curl --retry 10 --retry-connrefused --fail --silent http://127.0.0.1:8080/api/ready
+          npx --no-install playwright test tests/smoke.spec.ts --reporter=line
+      - id: artifact
+        run: echo "name=api-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.artifact.outputs.name }}
+          path: |
+            api/osiris
+            ~/go/bin/goose
+          if-no-files-found: error
+
+  web:
+    name: Frontend
+    runs-on: ubuntu-latest
+    outputs:
+      artifact: ${{ steps.artifact.outputs.name }}
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - id: artifact
+        run: echo "name=web-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.artifact.outputs.name }}
+          path: web/dist
+          if-no-files-found: error
+
+  compose:
+    name: Compose configuration
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: docker compose config --quiet
+
+  package:
+    name: Package immutable release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [ api, web, compose ]
+    runs-on: ubuntu-latest
+    outputs:
+      artifact: ${{ steps.bundle.outputs.artifact }}
+      digest: ${{ steps.bundle.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.api.outputs.artifact }}
+          path: build
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.web.outputs.artifact }}
+          path: release/web
+      - id: bundle
+        run: |
+          mkdir -p release/bin release/smoke
+          install -m 755 "$(find build -type f -name osiris)" release/bin/osiris
+          install -m 755 "$(find build -type f -name goose)" release/bin/goose
+          cp -a db/migrations release/
+          cp deploy/activate.sh deploy/smoke.sh deploy/upload.sh release/
+          cp -a web/package.json web/package-lock.json web/tests release/smoke/
+          artifact="osiris-$GITHUB_SHA-$GITHUB_RUN_ATTEMPT"
+          jq -n --arg commit "$GITHUB_SHA" --arg artifact "$artifact" \
+            '{commit: $commit, artifact: $artifact}' > release/web/release.json
+          (cd release && find . -type f -print0 | sort -z | xargs -0 sha256sum > ../SHA256SUMS)
+          mv SHA256SUMS release/
+          tar -czf osiris.tar.gz -C release .
+          echo "artifact=$artifact" >> "$GITHUB_OUTPUT"
+          echo "digest=$(sha256sum osiris.tar.gz | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.bundle.outputs.artifact }}
+          path: osiris.tar.gz
+          if-no-files-found: error
+          retention-days: 90
+
+  staging:
+    name: Deploy and smoke-test staging
+    needs: package
+    runs-on: ubuntu-latest
+    environment: staging
+    concurrency: osiris-staging
+    env:
+      ARTIFACT: ${{ needs.package.outputs.artifact }}
+      DIGEST: ${{ needs.package.outputs.digest }}
+      SMOKE_URL: ${{ vars.OSIRIS_URL }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.package.outputs.artifact }}
+          path: bundle
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify archive and prepare browser
+        shell: bash
+        run: |
+          cd bundle
+          echo "$DIGEST  osiris.tar.gz" | sha256sum -c -
+          mkdir -p release
+          tar -xzf osiris.tar.gz -C release
+          cd release
+          sha256sum -c SHA256SUMS
+          (cd smoke && npm ci && npx --no-install playwright install --with-deps chromium)
+      - name: Deploy verified archive
+        env:
+          DEPLOY_HOST: ${{ vars.OSIRIS_HOST }}
+          DEPLOY_USER: ${{ vars.OSIRIS_DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.OSIRIS_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.OSIRIS_KNOWN_HOSTS }}
+        working-directory: bundle/release
+        run: bash upload.sh "$GITHUB_SHA-$DIGEST" ../osiris.tar.gz
+      - name: Smoke-test staging and record promotion evidence
+        shell: bash
+        working-directory: bundle/release
+        run: |
+          bash smoke.sh "$ARTIFACT" | tee ../staging-smoke.log
+          jq -n --arg artifact "$ARTIFACT" --arg commit "$GITHUB_SHA" --arg digest "$DIGEST" \
+            '{artifact: $artifact, commit: $commit, sha256: $digest}' > ../staging.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: staging-smoke-${{ github.run_attempt }}
+          path: bundle/staging-smoke.log
+          retention-days: 90
+      - uses: actions/upload-artifact@v4
+        with:
+          name: staged-release-${{ github.run_attempt }}
+          path: bundle/staging.json
+          if-no-files-found: error
+          retention-days: 90

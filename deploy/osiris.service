@@ -1,0 +1,16 @@
+[Unit]
+Description=Osiris
+After=network-online.target
+
+[Service]
+User=osiris
+EnvironmentFile=/etc/osiris/runtime.env
+Environment=API_ADDR=127.0.0.1:8080
+WorkingDirectory=/opt/osiris/current
+Environment=WEB_DIR=web
+ExecStart=/opt/osiris/current/bin/osiris
+Restart=on-failure
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

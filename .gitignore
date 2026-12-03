@@ -13,6 +13,7 @@
 node_modules/
 /web/dist/
 /web/coverage/
+/web/test-results/
 *.tsbuildinfo
 *.log
 

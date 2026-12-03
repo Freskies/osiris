@@ -1,0 +1,93 @@
+name: Promote to production
+
+on:
+  workflow_dispatch:
+    inputs:
+      staging_run:
+        description: Successful CI and staging workflow run ID
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  release:
+    name: Verify the staging record
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      commit: ${{ steps.record.outputs.commit }}
+      digest: ${{ steps.record.outputs.digest }}
+      artifact: ${{ steps.record.outputs.artifact }}
+    steps:
+      - id: record
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STAGING_RUN: ${{ inputs.staging_run }}
+        run: |
+          [[ "$STAGING_RUN" =~ ^[0-9]+$ ]]
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$STAGING_RUN")
+          jq -e '.path == ".github/workflows/ci.yml" and .head_branch == "main" and
+            .event == "push" and .conclusion == "success"' <<< "$run"
+          attempt=$(jq -er .run_attempt <<< "$run")
+          commit=$(jq -er .head_sha <<< "$run")
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
+          gh run download "$STAGING_RUN" --repo "$GITHUB_REPOSITORY" \
+            --name "staged-release-$attempt" --dir record
+          jq -e --arg commit "$commit" '.commit == $commit' record/staging.json
+          digest=$(jq -er '.sha256 | select(test("^[0-9a-f]{64}$"))' record/staging.json)
+          artifact=$(jq -er --arg pattern "^osiris-$commit-[0-9]+$" \
+            '.artifact | select(test($pattern))' record/staging.json)
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "artifact=$artifact" >> "$GITHUB_OUTPUT"
+
+  production:
+    name: Deploy and smoke-test production
+    needs: release
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency: osiris-production
+    env:
+      ARTIFACT: ${{ needs.release.outputs.artifact }}
+      COMMIT: ${{ needs.release.outputs.commit }}
+      DIGEST: ${{ needs.release.outputs.digest }}
+      SMOKE_URL: ${{ vars.OSIRIS_URL }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.release.outputs.artifact }}
+          run-id: ${{ inputs.staging_run }}
+          github-token: ${{ github.token }}
+          path: bundle
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify archive and prepare browser
+        run: |
+          cd bundle
+          echo "$DIGEST  osiris.tar.gz" | sha256sum -c -
+          mkdir -p release
+          tar -xzf osiris.tar.gz -C release
+          cd release
+          sha256sum -c SHA256SUMS
+          (cd smoke && npm ci && npx --no-install playwright install --with-deps chromium)
+      - name: Deploy verified archive
+        env:
+          DEPLOY_HOST: ${{ vars.OSIRIS_HOST }}
+          DEPLOY_USER: ${{ vars.OSIRIS_DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.OSIRIS_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.OSIRIS_KNOWN_HOSTS }}
+        working-directory: bundle/release
+        run: bash upload.sh "$COMMIT-$DIGEST" ../osiris.tar.gz
+      - name: Smoke-test production
+        shell: bash
+        working-directory: bundle/release
+        run: bash smoke.sh "$ARTIFACT" | tee ../production-smoke.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: production-smoke-${{ needs.release.outputs.commit }}-${{ github.run_attempt }}
+          path: bundle/production-smoke.log

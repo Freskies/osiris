@@ -1,0 +1,116 @@
+# Testing Osiris locally on Windows
+
+You can run PostgreSQL in Docker Desktop, the Go API in PowerShell, and the frontend in Vite on the same machine. Start
+here for day-to-day testing. A personal server is optional for testing the deployment workflow.
+
+## Prerequisites
+
+- Go 1.25 or newer and Node.js 20.19+ on the 20.x line, or 22.12 or newer.
+- Docker Desktop running with Linux containers. Run `docker compose version` to check that Compose is available.
+- Goose. From the repository root, install the version used by CI. If PowerShell cannot find `goose` afterward, add the
+  install directory to your session's PATH as shown below.
+
+```powershell
+go install -tags='no_clickhouse no_libsql no_mssql no_mysql no_sqlite3 no_vertica no_ydb' github.com/pressly/goose/v3/cmd/goose@v3.26.0
+$goBin = go env GOBIN
+if (-not $goBin) { $goBin = Join-Path ((go env GOPATH) -split ';')[0] 'bin' }
+$env:Path = "$goBin;$env:Path"
+goose -version
+```
+
+The commands below assume the default values in [.env.example](.env.example). If you override them in a root `.env`
+file, update the connection strings to match. Use fictitious data and keep the sample credentials on your machine.
+
+## 1. Start PostgreSQL and the API
+
+Open PowerShell at the repository root. Start the database and apply the migrations. Then seed the development admin and
+start the API in the same terminal.
+
+```powershell
+docker compose up -d --wait postgres
+$env:DATABASE_URL = 'postgres://osiris:osiris_dev@127.0.0.1:5432/osiris?sslmode=disable'
+goose -dir db/migrations postgres $env:DATABASE_URL up
+
+Set-Location api
+$env:OSIRIS_ADMIN_PASSWORD = 'admin'
+go run ./cmd/osiris seed-admin
+Remove-Item Env:OSIRIS_ADMIN_PASSWORD
+$env:SESSION_SECURE = 'false'
+go run ./cmd/osiris
+```
+
+`seed-admin` creates the account once. If you reuse a database where the account already exists, use its existing
+password. `SESSION_SECURE=false` allows the browser to use the session cookie over local HTTP.
+
+## 2. Start the frontend and check login
+
+Open a second PowerShell terminal at the repository root.
+
+```powershell
+curl.exe --fail http://127.0.0.1:8080/api/health
+curl.exe --fail http://127.0.0.1:8080/api/ready
+
+Set-Location web
+npm.cmd ci
+npm.cmd run dev
+```
+
+`/api/health` checks that the Go process is responding. `/api/ready` also checks the database and login schema. Open the
+URL printed by Vite, usually `http://localhost:5173`. Confirm that the page shows **API status: Online**, open **Admin
+status**, and sign in with `admin` / `admin`. Reload the page to check that the session persists, then sign out.
+
+## 3. Run automated checks
+
+From the repository root, with the development PostgreSQL container running, create a separate test database. Run the
+`CREATE DATABASE` command once per Compose volume. Apply migrations again after changing the schema.
+
+```powershell
+docker compose config --quiet
+docker compose exec -T postgres psql -U osiris -d postgres -v ON_ERROR_STOP=1 -c 'CREATE DATABASE osiris_test'
+$env:TEST_DATABASE_URL = 'postgres://osiris:osiris_dev@127.0.0.1:5432/osiris_test?sslmode=disable'
+goose -dir db/migrations postgres $env:TEST_DATABASE_URL up
+
+Set-Location api
+go test -count=1 -v ./...
+Remove-Item Env:TEST_DATABASE_URL
+```
+
+The database login test inserts fixture accounts, including an admin with a known test password. Without
+`TEST_DATABASE_URL`, Go skips that test. For a schema change, also test the upgrade from the previous schema with
+fictitious existing records. The [CI workflow](.github/workflows/ci.yml) shows how the project exercises both a clean
+install and an upgrade.
+
+In the frontend terminal, stop Vite with **Ctrl+C** and run the following from `web/`, leaving the API running.
+
+```powershell
+npm.cmd run build
+npx.cmd --no-install playwright install chromium
+```
+
+In a third terminal, run `npm.cmd run preview -- --port 4173 --strictPort` from `web/`. Preview forwards API requests to
+the running Go process. Return to the frontend terminal and run Playwright.
+
+```powershell
+$env:SMOKE_URL = 'http://localhost:4173'
+$env:SMOKE_PASSWORD = 'admin'
+npx.cmd --no-install playwright test tests/smoke.spec.ts --reporter=line
+```
+
+Set `SMOKE_PASSWORD` to the password for your local admin so Playwright exercises invalid login, valid login, session
+persistence, and logout.
+
+## Troubleshooting and shutdown
+
+- If Docker reports that it cannot connect to the engine, open Docker Desktop and wait for it to finish starting. Then
+  retry `docker compose up -d --wait postgres`.
+- If port 5432 is occupied, set `POSTGRES_PORT=5433` in the root `.env` file and use port 5433 in both PostgreSQL URLs.
+- If port 8080 is occupied, set `$env:API_ADDR = '127.0.0.1:8081'` in the API terminal and set
+  `API_PROXY_TARGET=http://127.0.0.1:8081` in `web/.env.local`. Restart the API and Vite and use the new port for direct
+  API checks.
+- When finished, stop the Go and Vite processes with **Ctrl+C**. Run `docker compose stop postgres` from the repository
+  root to stop PostgreSQL and keep the data for next time.
+
+## When to use a personal server
+
+Use the [deployment runbook](deploy/README.md) when you need to test the Linux service, HTTPS, or the release and
+rollback workflow. Create separate staging credentials and a separate PostgreSQL database for that machine.
