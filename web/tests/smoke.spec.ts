@@ -11,23 +11,25 @@ test("the frontend shows API health and loads admin status", async ({ page }) =>
 	await expect(page.getByRole("status")).toHaveText("API status: Online");
 	await expect.poll(async () => (await page.request.get(new URL("/api/ready", origin).href)).ok()).toBe(true);
 
-	await page.getByRole("link", { name: "Admin status" }).click();
-	await expect(page.getByRole("heading", { name: "You are not an admin" })).toBeVisible();
+	await page.getByRole("link", { name: "Accesso e gestione utenti" }).click();
+	await expect(page.getByRole("heading", { name: "Accedi a Osiris" })).toBeVisible();
 	await page.reload();
-	await expect(page.getByRole("heading", { name: "You are not an admin" })).toBeVisible();
+	await expect(page.getByRole("heading", { name: "Accedi a Osiris" })).toBeVisible();
 	await expect(page.locator("body")).toHaveCSS("background-color", "rgb(0, 0, 0)");
 
 	if (process.env.SMOKE_PASSWORD) {
-		await page.getByLabel("Username").fill("admin");
-		await page.getByLabel("Password").fill("incorrect-test-password");
-		await page.getByRole("button", { name: "Sign in" }).click();
-		await expect(page.getByRole("alert")).toHaveText("Invalid username or password.");
-		await page.getByLabel("Password").fill(process.env.SMOKE_PASSWORD);
-		await page.getByRole("button", { name: "Sign in" }).click();
-		await expect(page.getByRole("heading", { name: "You are an admin", exact: true })).toBeVisible();
+		await page.getByLabel("Nome utente").fill("admin");
+		await page.getByLabel("Password", { exact: true }).fill("incorrect-test-password");
+		await page.getByRole("button", { name: "Accedi" }).click();
+		await expect(page.getByRole("alert")).toHaveText("Nome utente o password non validi.");
+		await page.getByLabel("Password", { exact: true }).fill(process.env.SMOKE_PASSWORD);
+		await page.getByRole("button", { name: "Accedi" }).click();
+		await expect(page.getByRole("heading", { name: "Gestione utenti", exact: true })).toBeVisible();
+		await expect(page.getByRole("form", { name: "Nuovo utente" })).toBeVisible();
+		await expect(page.getByRole("checkbox", { name: "External" })).toBeVisible();
 		await page.reload();
-		await expect(page.getByRole("heading", { name: "You are an admin", exact: true })).toBeVisible();
-		await page.getByRole("button", { name: "Sign out" }).click();
-		await expect(page.getByRole("heading", { name: "You are not an admin" })).toBeVisible();
+		await expect(page.getByRole("heading", { name: "Gestione utenti", exact: true })).toBeVisible();
+		await page.getByRole("button", { name: "Esci" }).click();
+		await expect(page.getByRole("heading", { name: "Accedi a Osiris" })).toBeVisible();
 	}
 });

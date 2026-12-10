@@ -7,6 +7,14 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path -Parent $PSScriptRoot)
 
+$localAPI = '127.0.0.1:8081'
+if ($Task -eq 'api' -and -not $env:API_ADDR) {
+    $env:API_ADDR = $localAPI
+}
+if ($Task -in 'frontend', 'preview' -and -not $env:API_PROXY_TARGET) {
+    $env:API_PROXY_TARGET = "http://$localAPI"
+}
+
 function Invoke-Checked {
     param([string]$Program, [string[]]$Arguments)
 

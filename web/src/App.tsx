@@ -23,7 +23,7 @@ function Home () {
 		<>
 			<h1>Osiris</h1>
 			<p role="status">API status: {status}</p>
-			<Link to="/admin">Admin status</Link>
+			<Link to="/admin">Accesso e gestione utenti</Link>
 		</>
 	);
 }

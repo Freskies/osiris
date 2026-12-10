@@ -34,6 +34,10 @@ func newHandler(db *sql.DB, webDir string, secure bool) http.Handler {
 	mux.HandleFunc("GET /api/session", auth.session)
 	mux.HandleFunc("POST /api/session", auth.login)
 	mux.HandleFunc("DELETE /api/session", auth.logout)
+	mux.HandleFunc("GET /api/users", auth.requireAdmin(auth.listUsers))
+	mux.HandleFunc("POST /api/users", auth.requireAdmin(auth.createUser))
+	mux.HandleFunc("GET /api/user-groups", auth.requireAdmin(auth.listGroups))
+	mux.HandleFunc("POST /api/user-groups", auth.requireAdmin(auth.createGroup))
 	mux.HandleFunc("/api/", http.NotFound)
 	if webDir != "" {
 		mux.Handle("GET /assets/", http.FileServer(http.Dir(webDir)))
@@ -59,6 +63,7 @@ func (a auth) ready(w http.ResponseWriter, r *http.Request) {
 	var schemaReady bool
 	err := a.db.QueryRowContext(r.Context(), `
 		SELECT to_regclass('app_users') IS NOT NULL AND to_regclass('login_sessions') IS NOT NULL
+			AND to_regclass('user_groups') IS NOT NULL AND to_regclass('user_group_memberships') IS NOT NULL
 	`).Scan(&schemaReady)
 	if err != nil || !schemaReady {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "unavailable"})
@@ -80,19 +85,30 @@ type identity struct {
 }
 
 func (a auth) session(w http.ResponseWriter, r *http.Request) {
-	user := identity{}
+	user, err := a.currentIdentity(r)
+	if err != nil {
+		http.Error(w, "Session unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	writeJSON(w, http.StatusOK, user)
+}
+
+func (a auth) currentIdentity(r *http.Request) (identity, error) {
+	var user identity
 	if digest := sessionDigest(r); digest != nil {
 		err := a.db.QueryRowContext(r.Context(), `
-			SELECT u.is_admin FROM login_sessions s JOIN app_users u USING (username)
+			SELECT EXISTS (
+				SELECT 1 FROM user_group_memberships m JOIN user_groups g ON g.id = m.group_id
+				WHERE m.username = s.username AND g.is_admin
+			) FROM login_sessions s
 			WHERE s.token_digest = $1 AND s.expires_at > now()
 		`, digest).Scan(&user.IsAdmin)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			http.Error(w, "Session unavailable", http.StatusServiceUnavailable)
-			return
+			return identity{}, err
 		}
 		user.Authenticated = err == nil
 	}
-	writeJSON(w, http.StatusOK, user)
+	return user, nil
 }
 
 func (a auth) login(w http.ResponseWriter, r *http.Request) {
@@ -122,7 +138,10 @@ func (a auth) login(w http.ResponseWriter, r *http.Request) {
 	var admin bool
 	var salt, expected []byte
 	err = a.db.QueryRowContext(r.Context(), `
-		SELECT password_salt, password_hash, is_admin FROM app_users WHERE username = $1
+		SELECT password_salt, password_hash, EXISTS (
+			SELECT 1 FROM user_group_memberships m JOIN user_groups g ON g.id = m.group_id
+			WHERE m.username = u.username AND g.is_admin
+		) FROM app_users u WHERE username = $1
 	`, credentials.Username).Scan(&salt, &expected, &admin)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		http.Error(w, "Login unavailable", http.StatusServiceUnavailable)
@@ -204,8 +223,14 @@ func seedAdmin(ctx context.Context, db *sql.DB, password string) error {
 	salt := make([]byte, 16)
 	_, _ = rand.Read(salt)
 	_, err := db.ExecContext(ctx, `
-		INSERT INTO app_users (username, password_salt, password_hash, is_admin)
-		VALUES ('admin', $1, $2, true) ON CONFLICT (username) DO NOTHING
+		WITH inserted AS (
+			INSERT INTO app_users (username, password_salt, password_hash, is_admin)
+			VALUES ('admin', $1, $2, true) ON CONFLICT (username) DO NOTHING
+			RETURNING username
+		)
+		INSERT INTO user_group_memberships (username, group_id)
+		SELECT inserted.username, user_groups.id
+		FROM inserted CROSS JOIN user_groups WHERE user_groups.is_admin
 	`, salt, passwordHash(password, salt))
 	return err
 }

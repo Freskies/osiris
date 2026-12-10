@@ -27,6 +27,7 @@ node_modules/
 coverage.out
 
 # Database dumps and local attachments
+*.bak
 *.dump
 *.sql.gz
 /db/backups/

@@ -1,6 +1,7 @@
 import { useCustom } from "@refinedev/core";
 import { type FormEvent, useState } from "react";
 import { dataProvider } from "./dataProvider";
+import { UserManagement } from "./UserManagement";
 import styles from "./App.module.css";
 
 type Identity = {
@@ -11,19 +12,19 @@ type Identity = {
 const sessionURL = "/api/session";
 
 export function Admin () {
-	const { result, query } = useCustom<Identity>({
+	const { query } = useCustom<Identity>({
 		url: sessionURL,
 		method: "get",
 		queryOptions: { retry: false },
 	});
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState("");
-	const identity = result.data;
-	let heading = "Checking admin status…";
+	const identity = query.data?.data;
+	let heading = "Verifica dell’accesso…";
 	if (query.isError) {
-		heading = "Admin status unavailable";
+		heading = "Accesso non disponibile";
 	} else if (identity) {
-		heading = identity.isAdmin ? "You are an admin" : "You are not an admin";
+		heading = identity.isAdmin ? "Gestione utenti" : identity.authenticated ? "Area utente" : "Accedi a Osiris";
 	}
 
 	async function updateSession (method: "post" | "delete", payload?: object) {
@@ -34,7 +35,7 @@ export function Admin () {
 			await query.refetch();
 		} catch (failure) {
 			const status = (failure as { statusCode?: number }).statusCode;
-			setError(status === 401 ? "Invalid username or password." : "Unable to update your session. Try again.");
+			setError(status === 401 ? "Nome utente o password non validi." : "Sessione non disponibile. Riprova.");
 		} finally {
 			setBusy(false);
 		}
@@ -54,20 +55,21 @@ export function Admin () {
 			<h1 aria-live="polite">{heading}</h1>
 			{identity?.authenticated ? (
 				<button type="button" disabled={busy} onClick={() => void updateSession("delete")}>
-					Sign out
+					Esci
 				</button>
 			) : identity && (
-				<form onSubmit={signIn}>
-					<label htmlFor="username">Username</label>
+				<form method="post" onSubmit={signIn}>
+					<label htmlFor="username">Nome utente</label>
 					<input id="username" name="username" autoComplete="username" autoCapitalize="none"
 					       autoCorrect="off" spellCheck={false} required maxLength={128}/>
 					<label htmlFor="password">Password</label>
 					<input id="password" name="password" type="password" autoComplete="current-password"
 					       required maxLength={1024}/>
-					<button type="submit" disabled={busy}>Sign in</button>
+					<button type="submit" disabled={busy}>Accedi</button>
 				</form>
 			)}
 			{error && <p role="alert">{error}</p>}
+			{identity?.isAdmin && <UserManagement/>}
 		</section>
 	);
 }

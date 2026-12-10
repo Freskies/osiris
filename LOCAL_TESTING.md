@@ -7,20 +7,22 @@ here for day-to-day testing. A personal server is optional for testing the deplo
 
 Open the repository root in GoLand or another JetBrains IDE with the **Shell Script** plugin enabled. With Docker
 Desktop running and the prerequisites below installed, select **Osiris - Start** in the Run menu and click **Play**.
-The API starts PostgreSQL, applies migrations and seeds the local admin on first use. Open the URL printed by
-**Osiris - Frontend** and sign in with `admin` / `admin` on a fresh database.
+The API starts PostgreSQL, applies migrations and seeds the local admin on first use. Open the URL printed by **Osiris -
+Frontend** and sign in with `admin` / `admin` on a fresh database.
 
-| Run configuration | What it does |
-|---|---|
-| **Osiris - API** / **Osiris - Frontend** | Start either process separately. |
-| **Osiris - PostgreSQL** / **Osiris - Stop PostgreSQL** | Start or stop the development database and keep its volume. |
-| **Osiris - Go Tests** | Apply migrations to a separate `osiris_test` database and run the Go tests, including integration tests. |
-| **Osiris - Frontend Build** | Type-check and build the frontend. |
-| **Osiris - Frontend Preview** | Build and serve the frontend at `http://localhost:4173`. Leave the API running. |
-| **Osiris - Smoke Test** | Install Chromium if needed and run Playwright. Start the API and preview first. |
+The IDE launchers use API port 8081. The manual commands below use the executable's default port, 8080.
 
-Use the IDE's **Stop** button for API, frontend and preview. PostgreSQL keeps running until you run
-**Osiris - Stop PostgreSQL**. The API and test configurations read the resolved connection settings from Compose.
+| Run configuration                                      | What it does                                                                                             |
+|--------------------------------------------------------|----------------------------------------------------------------------------------------------------------|
+| **Osiris - API** / **Osiris - Frontend**               | Start either process separately.                                                                         |
+| **Osiris - PostgreSQL** / **Osiris - Stop PostgreSQL** | Start or stop the development database and keep its volume.                                              |
+| **Osiris - Go Tests**                                  | Apply migrations to a separate `osiris_test` database and run the Go tests, including integration tests. |
+| **Osiris - Frontend Build**                            | Type-check and build the frontend.                                                                       |
+| **Osiris - Frontend Preview**                          | Build and serve the frontend at `http://localhost:4173`. Leave the API running.                          |
+| **Osiris - Smoke Test**                                | Install Chromium if needed and run Playwright. Start the API and preview first.                          |
+
+Use the IDE's **Stop** button for API, frontend and preview. PostgreSQL keeps running until you run **Osiris - Stop
+PostgreSQL**. The API and test configurations read the resolved connection settings from Compose.
 If Go is installed only through the IDE and the launcher cannot find it, set `GOROOT` to the SDK folder in **Run >
 Edit Configurations** for the API and Go tests. Set `SMOKE_PASSWORD` in the smoke configuration if your local admin
 uses a different password. Use the manual commands below to rerun `npm ci` after the lockfile changes.
@@ -35,7 +37,10 @@ uses a different password. Use the manual commands below to rerun `npm ci` after
 ```powershell
 go install -tags='no_clickhouse no_libsql no_mssql no_mysql no_sqlite3 no_vertica no_ydb' github.com/pressly/goose/v3/cmd/goose@v3.26.0
 $goBin = go env GOBIN
-if (-not $goBin) { $goBin = Join-Path ((go env GOPATH) -split ';')[0] 'bin' }
+if (-not $goBin)
+{
+    $goBin = Join-Path ((go env GOPATH) -split ';')[0] 'bin'
+}
 $env:Path = "$goBin;$env:Path"
 goose -version
 ```
@@ -78,8 +83,9 @@ npm.cmd run dev
 ```
 
 `/api/health` checks that the Go process is responding. `/api/ready` also checks the database and login schema. Open the
-URL printed by Vite, usually `http://localhost:5173`. Confirm that the page shows **API status: Online**, open **Admin
-status**, and sign in with `admin` / `admin`. Reload the page to check that the session persists, then sign out.
+URL printed by Vite, usually `http://localhost:5173`. Confirm that the page shows **API status: Online**, open
+**Accesso e gestione utenti**, and sign in with `admin` / `admin`. In **Gestione utenti**, create a fictitious user
+and select one or more groups. Sign out and sign in with the new credentials to check that the account works.
 
 ## 3. Run automated checks
 
@@ -128,9 +134,9 @@ persistence, and logout.
 - If Docker cannot bind port 5432, set `POSTGRES_PORT=55432` (or another free port) in the root `.env` file and
   run **Osiris - Start** again. The JetBrains launchers pick up the port automatically. When running the manual
   PowerShell commands, use the same port in both PostgreSQL URLs.
-- If port 8080 is occupied, set `$env:API_ADDR = '127.0.0.1:8081'` in the API terminal and set
-  `API_PROXY_TARGET=http://127.0.0.1:8081` in `web/.env.local`. Restart the API and Vite and use the new port for direct
-  API checks.
+- If the API port is occupied, set `API_ADDR` in the API environment and `API_PROXY_TARGET` in the frontend and
+  preview environments to the same free port. For manual Vite runs you can set `API_PROXY_TARGET` in `web/.env.local`.
+  Restart the API and Vite, and use that port for direct API checks.
 - When finished, stop the Go and Vite processes with **Ctrl+C**. Run `docker compose stop postgres` from the repository
   root to stop PostgreSQL and keep the data for next time.
 

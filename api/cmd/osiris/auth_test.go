@@ -63,6 +63,37 @@ func TestDatabaseLogin(t *testing.T) {
 	request("GET", "/api/ready", "", nil, 200)
 	checkIdentity(request("GET", "/api/session", "", nil, 200), identity{})
 	request("POST", "/api/session", `{"username":"admin","password":"wrong"}`, nil, 401)
+	request("GET", "/api/users", "", nil, 401)
+	request("POST", "/api/user-groups", `{"name":"Denied"}`, nil, 401)
+	admin := request("POST", "/api/session", `{"username":"admin","password":"admin"}`, nil, 200).Result().Cookies()[0]
+	defer func() {
+		_, _ = db.Exec("DELETE FROM app_users WHERE username = 'created-test'")
+		_, _ = db.Exec("DELETE FROM user_groups WHERE name = 'Group test'")
+	}()
+	var groups []userGroup
+	if err := json.Unmarshal(request("GET", "/api/user-groups", "", admin, 200).Body.Bytes(), &groups); err != nil || len(groups) < 4 {
+		t.Fatalf("expected predefined groups, got %v (%v)", groups, err)
+	}
+	var group userGroup
+	response := request("POST", "/api/user-groups", `{"name":"Group test","isAdmin":true}`, admin, 201)
+	if err := json.Unmarshal(response.Body.Bytes(), &group); err != nil || group.ID == 0 || group.IsAdmin {
+		t.Fatalf("unexpected group %s (%v)", response.Body, err)
+	}
+	payload, err := json.Marshal(map[string]any{
+		"username": "created-test", "password": "test-password", "groupIds": []int{group.ID},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request("POST", "/api/users", `{"username":"created-test","password":"test-password","groupIds":[0]}`, admin, 400)
+	request("POST", "/api/users", string(payload), admin, 201)
+	request("POST", "/api/users", string(payload), admin, 409)
+	request("GET", "/api/users", "", admin, 200)
+	operator := request("POST", "/api/session", `{"username":"created-test","password":"test-password"}`, nil, 200).Result().Cookies()[0]
+	checkIdentity(request("GET", "/api/session", "", operator, 200), identity{true, false})
+	request("POST", "/api/users", string(payload), operator, 403)
+	request("GET", "/api/user-groups", "", operator, 403)
+	request("DELETE", "/api/session", "", admin, 200)
 	for _, account := range []struct {
 		username string
 		admin    bool
