@@ -196,6 +196,7 @@ jobs:
 
   staging:
     name: Deploy and smoke-test staging
+    if: vars.OSIRIS_STAGING_ENABLED == 'true'
     needs: package
     runs-on: ubuntu-24.04
     environment: staging

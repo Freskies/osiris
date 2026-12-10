@@ -22,6 +22,9 @@ readable by the runtime user.
 - Create GitHub environments named `staging` and `production` and restrict both to `main`.
   Configure `OSIRIS_HOST`, `OSIRIS_DEPLOY_USER`, and `OSIRIS_URL` as environment variables.
   Configure `OSIRIS_SSH_KEY` and the verified SSH host key entry `OSIRIS_KNOWN_HOSTS` as environment secrets.
+- After staging is provisioned, set the repository Actions variable `OSIRIS_STAGING_ENABLED` to `true`
+  under **Settings → Secrets and variables → Actions → Variables**. Push to `main` to run the staging
+  deployment. With the variable unset, CI still runs and `main` still produces a release artifact.
 - Configure required production reviewers and prevent self-review wherever the repository plan supports them.
   The release owner explicitly dispatches production promotion. If reviewer protection is unavailable,
   enforce release-owner approval at the deployment target before allowing the production deployment key
