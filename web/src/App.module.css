@@ -1,33 +1,33 @@
 :global(body) {
-  margin: 0;
-  background: #000;
-  color-scheme: dark;
+	margin: 0;
+	background: #000;
+	color-scheme: dark;
 }
 
 .main {
-  max-inline-size: 48rem;
-  margin-inline: auto;
-  padding: 2rem 1rem;
-  color: #fff;
-  font-family: system-ui, sans-serif;
+	max-inline-size: 48rem;
+	margin-inline: auto;
+	padding: 2rem 1rem;
+	color: #fff;
+	font-family: system-ui, sans-serif;
 }
 
 .main a {
-  color: #a9caff;
+	color: #a9caff;
 }
 
 .admin form {
-  display: grid;
-  gap: 0.75rem;
-  max-inline-size: 22rem;
+	display: grid;
+	gap: 0.75rem;
+	max-inline-size: 22rem;
 }
 
 .admin input,
 .admin button {
-  font: inherit;
-  padding: 0.6rem;
+	font: inherit;
+	padding: 0.6rem;
 }
 
 .admin button {
-  justify-self: start;
+	justify-self: start;
 }
