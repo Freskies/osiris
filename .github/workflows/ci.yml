@@ -12,7 +12,7 @@ jobs:
   api:
     name: API and PostgreSQL
     needs: web
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       artifact: ${{ steps.artifact.outputs.name }}
     services:
@@ -197,7 +197,7 @@ jobs:
   staging:
     name: Deploy and smoke-test staging
     needs: package
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     environment: staging
     concurrency: osiris-staging
     env:
