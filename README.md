@@ -69,5 +69,5 @@ Run `go test ./...` from `api/`, `npm run build` from `web/`, and `docker compos
 repository root to check the scaffold.
 
 A Codex session opened at the repository root can cover an entire feature. For example, a pull request to add a shipment
-field can include the migration, the HTTP contract change, and the form update. In GoLand, you can set up two run
-configurations, `API` and `Frontend`. If you prefer WebStorm for frontend work, open `web/` from the same checkout.
+field can include the migration, the HTTP contract change, and the form update. On Windows, open the repository root
+in GoLand or WebStorm and use the shared [JetBrains run configurations](LOCAL_TESTING.md#run-from-jetbrains-on-windows).

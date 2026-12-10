@@ -3,6 +3,28 @@
 You can run PostgreSQL in Docker Desktop, the Go API in PowerShell, and the frontend in Vite on the same machine. Start
 here for day-to-day testing. A personal server is optional for testing the deployment workflow.
 
+## Run from JetBrains on Windows
+
+Open the repository root in GoLand or another JetBrains IDE with the **Shell Script** plugin enabled. With Docker
+Desktop running and the prerequisites below installed, select **Osiris - Start** in the Run menu and click **Play**.
+The API starts PostgreSQL, applies migrations and seeds the local admin on first use. Open the URL printed by
+**Osiris - Frontend** and sign in with `admin` / `admin` on a fresh database.
+
+| Run configuration | What it does |
+|---|---|
+| **Osiris - API** / **Osiris - Frontend** | Start either process separately. |
+| **Osiris - PostgreSQL** / **Osiris - Stop PostgreSQL** | Start or stop the development database and keep its volume. |
+| **Osiris - Go Tests** | Apply migrations to a separate `osiris_test` database and run the Go tests, including integration tests. |
+| **Osiris - Frontend Build** | Type-check and build the frontend. |
+| **Osiris - Frontend Preview** | Build and serve the frontend at `http://localhost:4173`. Leave the API running. |
+| **Osiris - Smoke Test** | Install Chromium if needed and run Playwright. Start the API and preview first. |
+
+Use the IDE's **Stop** button for API, frontend and preview. PostgreSQL keeps running until you run
+**Osiris - Stop PostgreSQL**. The API and test configurations read the resolved connection settings from Compose.
+If Go is installed only through the IDE and the launcher cannot find it, set `GOROOT` to the SDK folder in **Run >
+Edit Configurations** for the API and Go tests. Set `SMOKE_PASSWORD` in the smoke configuration if your local admin
+uses a different password. Use the manual commands below to rerun `npm ci` after the lockfile changes.
+
 ## Prerequisites
 
 - Go 1.25 or newer and Node.js 20.19+ on the 20.x line, or 22.12 or newer.
@@ -103,7 +125,9 @@ persistence, and logout.
 
 - If Docker reports that it cannot connect to the engine, open Docker Desktop and wait for it to finish starting. Then
   retry `docker compose up -d --wait postgres`.
-- If port 5432 is occupied, set `POSTGRES_PORT=5433` in the root `.env` file and use port 5433 in both PostgreSQL URLs.
+- If Docker cannot bind port 5432, set `POSTGRES_PORT=55432` (or another free port) in the root `.env` file and
+  run **Osiris - Start** again. The JetBrains launchers pick up the port automatically. When running the manual
+  PowerShell commands, use the same port in both PostgreSQL URLs.
 - If port 8080 is occupied, set `$env:API_ADDR = '127.0.0.1:8081'` in the API terminal and set
   `API_PROXY_TARGET=http://127.0.0.1:8081` in `web/.env.local`. Restart the API and Vite and use the new port for direct
   API checks.
