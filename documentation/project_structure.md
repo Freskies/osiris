@@ -4,9 +4,35 @@ Osiris supports internal logistics across multiple operating sites and departmen
 data and workflows to carry into a rebuild. The application UI is in Italian. Documentation and code are in English,
 with Italian UI terms shown in backticks.
 
-Preserve the work operators need to complete, including handoffs, permissions, and records. Design the new navigation,
-forms, and interactions around those tasks. The legacy screenshots supply field and action references and leave the new
-layout open.
+Preserve the work operators need to complete, including handoffs, permissions, and records. The legacy screenshots
+supply field and action references. The following navigation defines the layout of the new application after login.
+
+## Application layout and navigation
+
+After each login, the operator lands on `Scrivania`. A sidebar on the left provides navigation, and the selected
+page occupies the remaining space.
+
+| Sidebar entry | Pages |
+|---|---|
+| `Scrivania` | |
+| `RDS` | `Approvazioni`, `Richieste di Spedizione` |
+| `UFFICIO RICEZIONE & SPEDIZIONE` | `Entrata Merce`, `Uscita Merce`, `Giacenze` |
+| `CUSTOM & LOGISTICS` | `Pratiche Import`, `Pratiche Export` |
+| `ADMIN` | `Tabelle`, `Utenti` |
+
+At the bottom of the sidebar, `Profilo` opens a small menu with settings and sign-out. A robot icon labeled
+`Aiuto` or `HELP` opens the help chat.
+
+Each screen applies the operator's permissions to page visibility, visible records, and available actions.
+Hide the entire `ADMIN` section for operators without the `Admin` role. Within that section, `Tabelle`
+is the back office for maintaining reference tables such as reason codes and locations. `Utenti` has a
+dedicated panel for managing users and their related roles, sites, and permissions.
+
+### Scrivania
+
+Show pending work and available actions according to the operator's roles and access scope. Warehouse operators
+can complete all of their pending work starting from `Scrivania`, including opening the relevant record and
+performing the permitted action. They can also perform the same operations through the corresponding sidebar pages.
 
 ## Users, sites, and permissions
 
@@ -145,6 +171,9 @@ shipment so operators can trace dispatched material back to the receipt. The tim
 stock deduction still needs confirmation.
 
 ### RDS consolidation and outbound goods (`Uscita Merce (DDC)`)
+
+Within their authorized scope, warehouse operators can open RDS records in read-only mode. Their editing access
+on an approved RDS is limited to `Colli/Imballi` during consolidation.
 
 1. The warehouse takes an approved RDS, enters the `Bollini MEM`, and creates or adjusts the packaging. It can revise
    the requester's package assignments and nest packages. The legacy `Colli/Imballi` area exposes `Consolida` to
@@ -324,10 +353,10 @@ Go API. `db/migrations/` contains Goose migrations for PostgreSQL.
 ## Open workflow questions
 
 1. Does a rejection immediately close the RDS while parallel signatures are pending? Who receives approval
-   notifications?
-2. Which segment of `Pratica` is incremented when a new draft is created from a rejected request?
+   notifications? yes. All the peaple with a certian role or the user specified.
+2. Which segment of `Pratica` is incremented when a new draft is created from a rejected request? there is the revision 
+   number. prat: 000005-2 for example.
 3. When do confirmed international CMR receipts become available in site inventory? Do any receipt reasons or customs
-   statuses affect availability?
+   statuses affect availability? when the receipt is confirmed.
 4. When does an RDS reserve stock, if at all, and when does the DDC deduct it? Can one RDS draw from multiple sites
-   or be fulfilled through multiple DDCs?
-5. Which RDS-derived fields can `Custom & Logistics` edit in the EX before confirming it?
+   or be fulfilled through multiple DDCs? yes. it can draw from multiple sites.

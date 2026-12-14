@@ -33,3 +33,14 @@ Choose checks that match the change. For a shipment form, save while the cursor 
 the draft from its URL. For an outbound shipment confirmation, send the request twice and check the resulting stock
 movements. For site permissions, test access to both an authorized site and one outside the operator's scope. Report
 which checks you ran and anything that still needs verification.
+
+## Resuming a planning session
+
+- Read [VISION](documentation/implementation/VISION.md), [PLAN](documentation/implementation/PLAN.md),
+  [PROGRESS](documentation/implementation/PROGRESS.md), [DECISIONS](documentation/implementation/DECISIONS.md),
+  [QUESTIONS](documentation/implementation/QUESTIONS.md), and [NEXT](documentation/implementation/NEXT.md) before editing.
+- Check recent changes and new answers. Choose one unfinished, independent planning task. Keep open product choices
+  explicit and record questions with an answer field. Preserve approved decisions and record the reason for any proposed change.
+- During planning-only runs, edit planning Markdown files only. Verify each change against the operating workflows and
+  related slices. Record the evidence in PROGRESS and leave the next actionable task in NEXT.
+- Stop the run when NEXT records completion or when all remaining work depends on unanswered questions.

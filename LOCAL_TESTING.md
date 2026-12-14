@@ -8,7 +8,9 @@ here for day-to-day testing. A personal server is optional for testing the deplo
 Open the repository root in GoLand or another JetBrains IDE with the **Shell Script** plugin enabled. With Docker
 Desktop running and the prerequisites below installed, select **Osiris - Start** in the Run menu and click **Play**.
 The API starts PostgreSQL, applies migrations and seeds the local admin on first use. Open the URL printed by **Osiris -
-Frontend** and sign in with `admin` / `admin` on a fresh database.
+Frontend (wait for API)** and sign in with `admin` / `admin` on a fresh database. This launcher waits up to 90 seconds
+for `/api/ready` before starting Vite. If it times out, check the **Osiris - API** console. The standalone
+**Osiris - Frontend** configuration starts immediately.
 
 The IDE launchers use API port 8081. The manual commands below use the executable's default port, 8080.
 

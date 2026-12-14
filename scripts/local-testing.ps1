@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory)]
     [ValidateSet('database', 'stop-database', 'api', 'frontend', 'go-tests', 'build', 'preview', 'smoke')]
-    [string]$Task
+    [string]$Task,
+    [switch]$WaitForApi
 )
 
 $ErrorActionPreference = 'Stop'
@@ -118,7 +119,27 @@ switch ($Task) {
         $env:SESSION_SECURE = 'false'
         Invoke-Checked $go @('run', './cmd/osiris')
     }
-    'frontend' { Invoke-Checked npm.cmd @('run', 'dev') }
+    'frontend' {
+        if ($WaitForApi) {
+            $ready = "$($env:API_PROXY_TARGET.TrimEnd('/'))/api/ready"
+            Write-Host "Waiting for Osiris API at $ready"
+            $timer = [Diagnostics.Stopwatch]::StartNew()
+            while ($true) {
+                try {
+                    $response = Invoke-RestMethod -Uri $ready -TimeoutSec 2
+                    if ($response.status -eq 'ok') { break }
+                    $reason = 'Unexpected readiness response'
+                } catch {
+                    $reason = $_.Exception.Message
+                }
+                if ($timer.Elapsed.TotalSeconds -ge 90) {
+                    throw "API unavailable at $ready ($reason). Check the Osiris - API console."
+                }
+                Start-Sleep -Milliseconds 500
+            }
+        }
+        Invoke-Checked npm.cmd @('run', 'dev')
+    }
     'go-tests' {
         Initialize-Database -TestDatabase
         Set-Location api
