@@ -1,0 +1,36 @@
+.scroll {
+	overflow: auto;
+}
+
+.table {
+	table-layout: fixed;
+}
+
+.table tbody :is(td, th, button) {
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+.table tbody button {
+	max-width: 100%;
+}
+
+.openRow {
+	position: relative;
+	cursor: pointer;
+}
+
+.openRow :is(a, button)::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+}
+
+.openRow:hover,
+.openRow:focus-within {
+	background: #f2f6ff;
+}
+
+.openRow :is(button, a):hover {
+	background: transparent;
+}

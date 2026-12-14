@@ -9,8 +9,8 @@ Open the repository root in GoLand or another JetBrains IDE with the **Shell Scr
 Desktop running and the prerequisites below installed, select **Osiris - Start** in the Run menu and click **Play**.
 The API starts PostgreSQL, applies migrations and seeds the local admin on first use. Open the URL printed by **Osiris -
 Frontend (wait for API)** and sign in with `admin` / `admin` on a fresh database. This launcher waits up to 90 seconds
-for `/api/ready` before starting Vite. If it times out, check the **Osiris - API** console. The standalone
-**Osiris - Frontend** configuration starts immediately.
+for `/api/ready` before starting Vite. If it times out, check the **Osiris - API** console. The standalone **Osiris -
+Frontend** configuration starts immediately.
 
 The IDE launchers use API port 8081. The manual commands below use the executable's default port, 8080.
 
@@ -34,7 +34,7 @@ uses a different password. Use the manual commands below to rerun `npm ci` after
 - Go 1.25 or newer and Node.js 20.19+ on the 20.x line, or 22.12 or newer.
 - Docker Desktop running with Linux containers. Run `docker compose version` to check that Compose is available.
 - Goose. From the repository root, install the version used by CI. If PowerShell cannot find `goose` afterward, add the
-  install directory to your session's PATH as shown below.
+	install directory to your session's PATH as shown below.
 
 ```powershell
 go install -tags='no_clickhouse no_libsql no_mssql no_mysql no_sqlite3 no_vertica no_ydb' github.com/pressly/goose/v3/cmd/goose@v3.26.0
@@ -63,6 +63,7 @@ goose -dir db/migrations postgres $env:DATABASE_URL up
 Set-Location api
 $env:OSIRIS_ADMIN_PASSWORD = 'admin'
 go run ./cmd/osiris seed-admin
+Get-Content -Raw ../db/dev-rds.sql | docker compose exec -T postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
 Remove-Item Env:OSIRIS_ADMIN_PASSWORD
 $env:SESSION_SECURE = 'false'
 go run ./cmd/osiris
@@ -85,8 +86,12 @@ npm.cmd run dev
 ```
 
 `/api/health` checks that the Go process is responding. `/api/ready` also checks the database and login schema. Open the
-URL printed by Vite, usually `http://localhost:5173`. Confirm that the page shows **API status: Online**, open
-**Accesso e gestione utenti**, and sign in with `admin` / `admin`. In **Gestione utenti**, create a fictitious user
+URL printed by Vite, usually `http://localhost:5173`. Sign in with `admin` / `admin` and open **Scrivania**.
+The development launcher loads `db/dev-rds.sql` once for each new demonstration site. It grants the local
+admin access to those sites and adds fictitious drafts. Keep this fixture out of production. Membership in
+Admin alone grants no RDS access. Each row in `rds_draft_access` permits reading the site's drafts and has
+separate create and edit flags. Try **Nuova RDS**, add a material, press Ctrl+S in the quantity cell and
+reload the resulting URL. In **Utenti**, create a fictitious user
 and select one or more groups. Sign out and sign in with the new credentials to check that the account works.
 
 ## 3. Run automated checks
@@ -132,15 +137,15 @@ persistence, and logout.
 ## Troubleshooting and shutdown
 
 - If Docker reports that it cannot connect to the engine, open Docker Desktop and wait for it to finish starting. Then
-  retry `docker compose up -d --wait postgres`.
+	retry `docker compose up -d --wait postgres`.
 - If Docker cannot bind port 5432, set `POSTGRES_PORT=55432` (or another free port) in the root `.env` file and
-  run **Osiris - Start** again. The JetBrains launchers pick up the port automatically. When running the manual
-  PowerShell commands, use the same port in both PostgreSQL URLs.
+	run **Osiris - Start** again. The JetBrains launchers pick up the port automatically. When running the manual
+	PowerShell commands, use the same port in both PostgreSQL URLs.
 - If the API port is occupied, set `API_ADDR` in the API environment and `API_PROXY_TARGET` in the frontend and
-  preview environments to the same free port. For manual Vite runs you can set `API_PROXY_TARGET` in `web/.env.local`.
-  Restart the API and Vite, and use that port for direct API checks.
+	preview environments to the same free port. For manual Vite runs you can set `API_PROXY_TARGET` in `web/.env.local`.
+	Restart the API and Vite, and use that port for direct API checks.
 - When finished, stop the Go and Vite processes with **Ctrl+C**. Run `docker compose stop postgres` from the repository
-  root to stop PostgreSQL and keep the data for next time.
+	root to stop PostgreSQL and keep the data for next time.
 
 ## When to use a personal server
 

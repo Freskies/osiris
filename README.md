@@ -48,19 +48,19 @@ npx --yes skills add GoogleChrome/modern-web-guidance --skill modern-web-guidanc
 ```
 
 - From the repository root, run `docker compose up -d --wait postgres` to start the development database. Compose
-  binds PostgreSQL to `127.0.0.1:5432` and stores data in a named volume. Copy `.env.example` to `.env` to override
-  the development defaults.
+	binds PostgreSQL to `127.0.0.1:5432` and stores data in a named volume. Copy `.env.example` to `.env` to override
+	the development defaults.
 - From the repository root, apply the schema with
-  `goose -dir db/migrations postgres "postgres://osiris:osiris_dev@127.0.0.1:5432/osiris?sslmode=disable" up`.
-  Use the matching connection URL if you override the Compose development defaults.
+	`goose -dir db/migrations postgres "postgres://osiris:osiris_dev@127.0.0.1:5432/osiris?sslmode=disable" up`.
+	Use the matching connection URL if you override the Compose development defaults.
 - In `api/`, set `DATABASE_URL` to the same development URL and `OSIRIS_ADMIN_PASSWORD` to `admin`, then run
-  `go run ./cmd/osiris seed-admin`. The command inserts the development admin once.
+	`go run ./cmd/osiris seed-admin`. The command inserts the development admin once.
 - Unset `OSIRIS_ADMIN_PASSWORD`, set `SESSION_SECURE=false` for local HTTP, and run `go run ./cmd/osiris`.
-  The default address is `127.0.0.1:8080`. Set `API_ADDR` to override it.
+	The default address is `127.0.0.1:8080`. Set `API_ADDR` to override it.
 - In `web/`, run `npm ci` followed by `npm run dev`, then open the URL printed by Vite. The page checks
-  `GET /api/health` through Refine's data provider and the Vite proxy. Open **Admin status** and sign in with
-  `admin` / `admin` in the development database. If you change the API address, set
-  `API_PROXY_TARGET` in `web/.env.local` using `web/.env.example` as a template.
+	`GET /api/health` through Refine's data provider and the Vite proxy. Open **Admin status** and sign in with
+	`admin` / `admin` in the development database. If you change the API address, set
+	`API_PROXY_TARGET` in `web/.env.local` using `web/.env.example` as a template.
 
 `/api/health` checks the API process. `/api/ready` checks PostgreSQL and the login schema.
 See the [deployment runbook](deploy/README.md) for staging, production promotion, and rollback.

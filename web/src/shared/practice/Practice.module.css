@@ -1,0 +1,78 @@
+.editor {
+	border: none;
+	margin: 0;
+	padding: 0 22px 22px;
+	min-width: 0;
+}
+
+.editor h2 {
+	margin: 16px 0 12px;
+	font-size: 18px;
+}
+
+.form .body {
+	overflow: visible;
+}
+
+.editor :is(input, select, textarea):is(:disabled, [readonly]) {
+	background: #e2e5ea;
+	border-color: #c4cad2;
+	color: #414b58;
+	opacity: 1;
+}
+
+.editor input:disabled::placeholder {
+	color: #525c69;
+}
+
+@media (max-width: 620px) {
+	.editor {
+		padding: 0 12px 12px;
+	}
+}
+
+.form > header {
+	position: sticky;
+	top: 0;
+	background: #f5f7fb;
+	padding-block: 12px;
+	z-index: 2;
+}
+
+@media (min-width: 1181px) {
+	.form .side {
+		position: sticky;
+		top: 110px;
+	}
+}
+
+@media (max-width: 620px) {
+	.form > header {
+		position: static;
+	}
+}
+
+.editor :is(input, select, textarea)[aria-invalid="true"] {
+	border: 2px solid #bc2846;
+	background: #fff2f4;
+}
+
+.editor :is(input, select, textarea)[aria-invalid="true"]:focus {
+	outline: 3px solid #f4a3b6;
+	outline-offset: 2px;
+}
+
+.editor label:has([aria-invalid="true"]) {
+	color: #9e1630;
+	font-weight: 600;
+}
+
+.editor [role="alert"] {
+	position: sticky;
+	top: 88px;
+	z-index: 1;
+}
+
+.editor :is(input, select, textarea) {
+	scroll-margin-top: 155px;
+}

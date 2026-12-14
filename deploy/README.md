@@ -1,7 +1,7 @@
 # Osiris deployments
 
-CI checks every branch push and pull request targeting `main`. Configure the `main` ruleset to require
-**API and PostgreSQL**, **Frontend**, and **Compose configuration**. The API job tests a clean PostgreSQL 17
+CI checks every branch push and pull request targeting `main`. Configure the `main` ruleset to require **API and
+PostgreSQL**, **Frontend**, and **Compose configuration**. The API job tests a clean PostgreSQL 17
 install and an upgrade from the base revision, then runs the browser smoke test with fictitious login data.
 
 ## Provision staging and production
@@ -13,22 +13,22 @@ unprivileged `osiris` system user. The deploy user owns `/opt/osiris` and its re
 readable by the runtime user.
 
 - Install [osiris.service](osiris.service) at `/etc/systemd/system/osiris.service` and run
-  `sudo systemctl daemon-reload`. Allow the deploy user to run `sudo -n systemctl restart osiris.service`.
+	`sudo systemctl daemon-reload`. Allow the deploy user to run `sudo -n systemctl restart osiris.service`.
 - Put the runtime `DATABASE_URL` in `/etc/osiris/runtime.env`. Put the migration `DATABASE_URL` in
-  `/etc/osiris/migrate.env` as a shell assignment readable only by the deploy user and administrators.
+	`/etc/osiris/migrate.env` as a shell assignment readable only by the deploy user and administrators.
 - Configure a TLS reverse proxy for the environment's URL. Forward all paths to `127.0.0.1:8080` and
-  preserve the original host. Apply rate limits to `POST /api/session`. The GitHub runner must be able to
-  reach the host by SSH and the environment by HTTPS.
+	preserve the original host. Apply rate limits to `POST /api/session`. The GitHub runner must be able to
+	reach the host by SSH and the environment by HTTPS.
 - Create GitHub environments named `staging` and `production` and restrict both to `main`.
-  Configure `OSIRIS_HOST`, `OSIRIS_DEPLOY_USER`, and `OSIRIS_URL` as environment variables.
-  Configure `OSIRIS_SSH_KEY` and the verified SSH host key entry `OSIRIS_KNOWN_HOSTS` as environment secrets.
+	Configure `OSIRIS_HOST`, `OSIRIS_DEPLOY_USER`, and `OSIRIS_URL` as environment variables.
+	Configure `OSIRIS_SSH_KEY` and the verified SSH host key entry `OSIRIS_KNOWN_HOSTS` as environment secrets.
 - After staging is provisioned, set the repository Actions variable `OSIRIS_STAGING_ENABLED` to `true`
-  under **Settings → Secrets and variables → Actions → Variables**. Push to `main` to run the staging
-  deployment. With the variable unset, CI still runs and `main` still produces a release artifact.
+	under **Settings → Secrets and variables → Actions → Variables**. Push to `main` to run the staging
+	deployment. With the variable unset, CI still runs and `main` still produces a release artifact.
 - Configure required production reviewers and prevent self-review wherever the repository plan supports them.
-  The release owner explicitly dispatches production promotion. If reviewer protection is unavailable,
-  enforce release-owner approval at the deployment target before allowing the production deployment key
-  to activate a release.
+	The release owner explicitly dispatches production promotion. If reviewer protection is unavailable,
+	enforce release-owner approval at the deployment target before allowing the production deployment key
+	to activate a release.
 
 Deployment applies migrations and starts the app. To provision a real administrator, run
 `/opt/osiris/current/bin/osiris seed-admin` with `DATABASE_URL` set to the migration role's connection and

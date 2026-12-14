@@ -1,0 +1,52 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = crlf
+indent_style = tab
+indent_size = 3
+tab_width = 3
+max_line_length = 120
+ij_smart_tabs = true
+
+[*.{html,htm,xml,iml,js,jsx,cjs,mjs,ts,tsx,cts,mts,rs}]
+ij_continuation_indent_size = 3
+
+[*.{css,json,jsonc,java}]
+ij_continuation_indent_size = 6
+
+[*.{json,jsonc}]
+ij_smart_tabs = false
+
+[*.{js,jsx,cjs,mjs}]
+ij_javascript_align_multiline_parameters = false
+ij_javascript_space_before_method_parentheses = true
+ij_javascript_spaces_within_object_literal_braces = true
+ij_javascript_spaces_within_imports = true
+ij_javascript_force_semicolon_style = true
+ij_javascript_use_semicolon_after_statement = true
+ij_javascript_force_quote_style = true
+ij_javascript_use_double_quotes = true
+ij_javascript_enforce_trailing_comma = whenmultiline
+
+[*.{ts,tsx,cts,mts}]
+ij_typescript_space_before_method_parentheses = true
+ij_typescript_spaces_within_object_literal_braces = true
+ij_typescript_spaces_within_imports = true
+ij_typescript_keep_simple_blocks_in_one_line = true
+ij_typescript_keep_simple_methods_in_one_line = true
+ij_typescript_wrap_comments = true
+ij_typescript_reformat_c_style_comments = true
+
+[*.{md,markdown}]
+ij_wrap_on_typing = true
+trim_trailing_whitespace = false
+
+# YAML requires spaces for indentation.
+[*.{yaml,yml}]
+indent_style = space
+indent_size = 2
+
+# These files run on Linux.
+[*.{sh,service}]
+end_of_line = lf

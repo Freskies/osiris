@@ -1,0 +1,210 @@
+.layout {
+	display: grid;
+	grid-template-columns: minmax(246px, 25%) minmax(0, 1fr);
+	gap: 20px;
+	min-height: calc(100dvh - 172px);
+}
+
+.layout > section,
+.dialog {
+	border: 1px solid var(--line);
+	background: white;
+	border-radius: 17px;
+	box-shadow: 0 2px 3px #152b5405;
+}
+
+.heading,
+.heading span,
+.menu label,
+.toolbar,
+.search {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+
+.heading span,
+.edit {
+	color: #5836dc;
+	background: #f2efff;
+	border-radius: 8px;
+	padding: 7px;
+}
+
+.heading span {
+	border: 1px solid #ded7ff;
+	font-size: 13px;
+	padding-inline: 12px;
+}
+
+.menu {
+	padding: 20px 12px;
+}
+
+.menu select {
+	display: none;
+}
+
+.menu h2 {
+	margin: 0 10px 32px;
+}
+
+.menu label {
+	margin: 0 6px 18px;
+	position: relative;
+	color: var(--muted);
+}
+
+.menu label svg {
+	position: absolute;
+	left: 12px;
+}
+
+.menu input {
+	padding-left: 37px;
+}
+
+.menu button {
+	width: 100%;
+	min-height: 46px;
+	margin-bottom: 7px;
+	padding-inline: 14px;
+	gap: 12px;
+	color: #304468;
+	text-align: left;
+}
+
+.menu button svg:last-child {
+	margin-left: auto;
+	width: 14px;
+}
+
+.menu button[aria-pressed="true"] {
+	color: var(--blue);
+	font-weight: 580;
+	background: #eaf1ff;
+}
+
+.content {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+}
+
+.scroll > p,
+.toolbar {
+	padding: 20px 22px;
+}
+
+.toolbar button {
+	margin-left: auto;
+	padding: 7px 12px;
+	color: #344869;
+	font-size: 13px;
+}
+
+.toolbar b,
+.content td span {
+	border-radius: 7px;
+	background: #edf2f8;
+	padding: 3px 8px;
+	font-weight: 500;
+	font-size: 12px;
+	color: #506685;
+}
+
+.toolbar b,
+.content [data-register="Carico"] {
+	color: var(--blue);
+	background: #eaf1ff;
+}
+
+.content [data-register="Scarico"] {
+	background: #f2efff;
+	color: #6740dd;
+}
+
+.search {
+	padding-inline: 22px;
+}
+
+.scroll {
+	margin-top: 18px;
+}
+
+.content td {
+	height: 70px;
+	font-size: 14px;
+}
+
+.content td:first-child {
+	font-weight: 600;
+	color: #142241;
+}
+
+.content td:nth-child(2) {
+	white-space: normal;
+	min-width: 165px;
+	overflow-wrap: anywhere;
+}
+
+.content td:last-child {
+	text-align: right;
+}
+
+.content footer {
+	border: 0;
+	padding: 20px 22px;
+}
+
+.dialog {
+	color: inherit;
+	width: min(660px, 95vw);
+	padding: 24px;
+}
+
+.dialog::backdrop {
+	background: #10214355;
+}
+
+.dialog fieldset {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+	align-items: center;
+	gap: 15px;
+	border: none;
+	padding: 20px 0;
+	min-width: 0;
+}
+
+.dialog input:read-only:not([type="checkbox"]) {
+	background: #f5f7fb;
+}
+
+.dialog footer {
+	justify-content: flex-end;
+	padding: 16px 0 0;
+}
+
+@media (max-width: 1050px) {
+	.layout {
+		grid-template-columns: minmax(0, 1fr);
+		min-height: auto;
+	}
+
+	.menu {
+		padding: 12px;
+	}
+
+	.menu select {
+		display: block;
+	}
+
+	.menu :is(h2, label, button, p) {
+		display: none;
+	}
+
+	.toolbar {
+		flex-wrap: wrap;
+	}
+}

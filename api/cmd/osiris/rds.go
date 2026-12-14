@@ -1,0 +1,310 @@
+package main
+
+import (
+	"crypto/rand"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+var decimal = regexp.MustCompile(`^[+-]?[0-9]+([.,][0-9]+)?$`)
+var lineID = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
+
+func problem(w http.ResponseWriter, status int, code, message string) {
+	w.Header().Set("Content-Type", "application/problem+json")
+	writeJSON(w, status, map[string]string{"code": code, "message": message})
+}
+
+const draftFields = `jsonb_build_object('id',d.id,'siteId',d.site_id,'requester',d.requester,
+ 'version',d.version,'status',d.status,'number',d.base_number||case when d.revision>1 then '-'||d.revision else '' end,'self','/rds/'||d.id,'inherited',d.creation_estimated,'updatedAt',d.updated_at,'updatedBy',d.updated_by,'createdAt',d.created_at,'createdBy',d.requester,
+ 'actions',case when d.status='Rifiutata' and a.can_create and a.can_edit
+ and not exists(select 1 from rds_drafts child where child.predecessor=d.id) then array['read','revise']
+ when d.status='Bozza' and a.can_edit then array['read','edit'] else array['read'] end)`
+
+const visibleDrafts = ` FROM rds_drafts d JOIN rds_draft_access a ON a.site_id=d.site_id AND a.username=$1 `
+
+func (a auth) drafts(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	user, err := a.currentIdentity(r)
+	unavailable := func() { problem(w, 503, "unavailable", "Servizio non disponibile. Riprova.") }
+	if err != nil {
+		unavailable()
+		return
+	}
+	if !user.Authenticated {
+		problem(w, 401, "unauthenticated", "Accedi a Osiris.")
+		return
+	}
+	id := r.PathValue("id")
+	var result json.RawMessage
+	if r.Method == "GET" {
+		if r.URL.Path == "/api/rds/parties" {
+			term := strings.TrimSpace(r.URL.Query().Get("q"))
+			offset, errOffset := strconv.ParseUint(r.URL.Query().Get("offset"), 10, 31)
+			if errOffset != nil {
+				offset = 0
+			}
+			err = a.db.QueryRowContext(ctx, partySearch, user.Username, term, r.URL.Query().Get("selected"), offset,
+				r.URL.Query().Get("recipient") == "true", r.URL.Query().Get("code")).Scan(&result)
+		} else if r.URL.Path == "/api/rds/accounting" {
+			err = a.db.QueryRowContext(ctx, accountingCatalog, user.Username).Scan(&result)
+		} else if id == "" {
+			err = a.db.QueryRowContext(ctx, `SELECT jsonb_build_object(
+ 'units', (SELECT jsonb_agg(jsonb_build_object('code',code,'label',label) ORDER BY position,code) FROM material_units),
+ 'sites', COALESCE((SELECT jsonb_agg(jsonb_build_object('id',s.id,'name',s.name,'canCreate',a.can_create,
+ 'code',coalesce(s.short_code,upper(s.id)),
+ 'nextByYear',case when a.can_create then coalesce((
+    SELECT jsonb_object_agg(substr(prefix,4,4),(last_number+1)::text)
+    FROM rds_counters WHERE substr(prefix,8)=coalesce(s.short_code,upper(s.id))
+ ),'{}') end) ORDER BY s.name)
+ FROM rds_sites s JOIN rds_draft_access a ON a.site_id=s.id WHERE a.username=$1),'[]'),
+ 'items', COALESCE((SELECT jsonb_agg(`+draftFields+` || jsonb_build_object('recipient',d.body->>'recipient',
+ 'delivery',d.body->>'delivery','materials',jsonb_array_length(d.body->'lines')) ORDER BY d.updated_at DESC,d.id)`+visibleDrafts+`),'[]'))`, user.Username).Scan(&result)
+		} else {
+			err = a.db.QueryRowContext(ctx, "SELECT "+draftFields+" || d.body"+visibleDrafts+"WHERE d.id::text=$2", user.Username, id).Scan(&result)
+		}
+		if errors.Is(err, sql.ErrNoRows) {
+			problem(w, 404, "not_found", "Bozza non disponibile.")
+			return
+		}
+		if err != nil {
+			unavailable()
+			return
+		}
+		writeJSON(w, 200, result)
+		return
+	}
+	var input struct {
+		Site    string `json:"siteId"`
+		Version int64  `json:"version"`
+		draftBody
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<20))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&input); err != nil {
+		var size *http.MaxBytesError
+		var mismatch *json.UnmarshalTypeError
+		switch {
+		case errors.As(err, &size):
+			problem(w, 413, "too_large", "La bozza supera 2 MB. Riduci il contenuto prima di salvare.")
+		case errors.As(err, &mismatch):
+			problem(w, 422, "invalid_type", fmt.Sprintf("Formato non valido nel campo %s. Ricevuto %s.", mismatch.Field, mismatch.Value))
+		case strings.HasPrefix(err.Error(), "json: unknown field "):
+			problem(w, 422, "unknown_field", "Campo non riconosciuto nella bozza: "+strings.TrimPrefix(err.Error(), "json: unknown field "))
+		default:
+			problem(w, 422, "invalid_json", fmt.Sprintf("La richiesta JSON è incompleta o non valida vicino al byte %d.", decoder.InputOffset()))
+		}
+		return
+	}
+	if decoder.Decode(new(any)) != io.EOF {
+		problem(w, 422, "invalid_json", "La richiesta contiene dati aggiuntivi dopo la bozza.")
+		return
+	}
+	if input.Site == "" {
+		fieldProblem(w, "siteId", "Seleziona il sito della spedizione.")
+		return
+	}
+	if id != "" && input.Version < 1 {
+		problem(w, 422, "invalid_version", "Manca la versione della bozza. Apri la pratica in una nuova scheda per verificare la versione salvata.")
+		return
+	}
+	if input.Kind != "" && input.Kind != "Nazionale" && input.Kind != "Internazionale" {
+		fieldProblem(w, "kind", "Tipologia: scegli Nazionale o Internazionale.")
+		return
+	}
+	for _, date := range []struct{ path, label, value string }{{"openingDate", "Data apertura", input.OpeningDate}, {"delivery", "Data consegna", input.Delivery}, {"packingDate", "Data imballo", input.PackingDate}} {
+		if _, err = time.Parse(time.DateOnly, date.value); date.value != "" && err != nil {
+			fieldProblem(w, date.path, date.label+": inserisci una data valida.")
+			return
+		}
+	}
+	if input.Completion != "" {
+		percent := amount(input.Completion)
+		if percent == nil || percent.Sign() < 0 || percent.Cmp(amount("100")) > 0 {
+			fieldProblem(w, "completion", "Completamento: inserisci una percentuale tra 0 e 100.")
+			return
+		}
+	}
+	if input.Boxes == nil {
+		input.Boxes = []parcel{}
+	}
+	if input.Approvers == nil {
+		input.Approvers = []approver{}
+	}
+	if input.Lines == nil {
+		input.Lines = []material{}
+	}
+	seen := map[string]bool{}
+	for i := range input.Lines {
+		l := &input.Lines[i]
+		if l.ID == "" {
+			l.ID = rand.Text()
+		}
+		if !lineID.MatchString(l.ID) || seen[l.ID] {
+			problem(w, 422, "invalid_line", "Identificativo riga non valido.")
+			return
+		}
+		seen[l.ID] = true
+		if l.Quantity != "" && !decimal.MatchString(l.Quantity) {
+			msg := fmt.Sprintf("Merce, riga %d: inserisci una quantità numerica, ad esempio 2,5.", i+1)
+			w.Header().Set("Content-Type", "application/problem+json")
+			writeJSON(w, 422, map[string]any{"code": "invalid_decimal", "message": msg, "fieldErrors": map[string]string{fmt.Sprintf("lines.%s.quantity", l.ID): msg}})
+			return
+		}
+	}
+	if issue := input.validatePacking(); issue != nil {
+		if invalid, ok := issue.(*invalidField); ok {
+			fieldProblem(w, invalid.path, invalid.message)
+		} else {
+			problem(w, 422, "invalid_packing", issue.Error())
+		}
+		return
+	}
+	tx, err := a.db.BeginTx(ctx, nil)
+	if err != nil {
+		unavailable()
+		return
+	}
+	defer tx.Rollback()
+	var create, edit bool
+	err = tx.QueryRowContext(ctx, "SELECT can_create,can_edit FROM rds_draft_access WHERE username=$1 AND site_id=$2 FOR SHARE", user.Username, input.Site).Scan(&create, &edit)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		unavailable()
+		return
+	}
+	revise := id != "" && r.Method == "POST"
+	if ((id == "" || revise) && !create) || (id != "" && !edit) {
+		problem(w, 403, "scope_changed", "Accesso alla bozza non consentito.")
+		return
+	}
+	var previous draftBody
+	if id != "" {
+		var version int64
+		var state string
+		var prior []byte
+		err = tx.QueryRowContext(ctx, "SELECT version,body,status FROM rds_drafts WHERE id::text=$1 AND site_id=$2 FOR UPDATE", id, input.Site).Scan(&version, &prior, &state)
+		if errors.Is(err, sql.ErrNoRows) {
+			problem(w, 404, "not_found", "Bozza non disponibile.")
+			return
+		}
+		if err != nil || json.Unmarshal(prior, &previous) != nil {
+			unavailable()
+			return
+		}
+		if version != input.Version {
+			w.Header().Set("Content-Type", "application/problem+json")
+			writeJSON(w, 409, map[string]any{"code": "version_conflict", "currentVersion": version, "message": "Un altro operatore ha modificato la bozza. Le tue modifiche sono ancora qui."})
+			return
+		}
+		if revise {
+			if state != "Rifiutata" {
+				problem(w, 409, "invalid_status", "Puoi creare una revisione solo da una RDS rifiutata.")
+				return
+			}
+			input.draftBody = previous
+		} else if state != "Bozza" {
+			problem(w, 409, "invalid_status", "La pratica non è più modificabile.")
+			return
+		}
+		if input.OpeningDate == "" {
+			input.OpeningDate = previous.OpeningDate
+		}
+	}
+	divisions := map[string]string{input.Division: "division"}
+	for i, a := range input.Approvers {
+		if _, exists := divisions[a.Division]; !exists {
+			divisions[a.Division] = fmt.Sprintf("approvers.%d.division", i)
+		}
+	}
+	delete(divisions, "")
+	for division, path := range divisions {
+		var name string
+		err = tx.QueryRowContext(ctx, "SELECT site_id FROM rds_draft_access WHERE username=$1 AND site_id=$2 FOR SHARE", user.Username, division).Scan(&name)
+		if errors.Is(err, sql.ErrNoRows) {
+			fieldProblem(w, path, "Divisione non disponibile. Seleziona una delle divisioni autorizzate.")
+			return
+		}
+		if err != nil {
+			unavailable()
+			return
+		}
+	}
+	oldUnits := map[string]string{}
+	for _, l := range previous.Lines {
+		oldUnits[l.ID] = l.Unit
+	}
+	checked := map[string]bool{}
+	for i := range input.Lines {
+		l := &input.Lines[i]
+		if l.Unit == "" {
+			l.Unit = "NR"
+		}
+		if checked[l.Unit] || oldUnits[l.ID] == l.Unit {
+			continue
+		}
+		var code string
+		err = tx.QueryRowContext(ctx, "SELECT code FROM material_units WHERE code=$1 FOR SHARE", l.Unit).Scan(&code)
+		if errors.Is(err, sql.ErrNoRows) {
+			fieldProblem(w, "lines."+l.ID+".unit", fmt.Sprintf("Merce, riga %d: seleziona un’unità di misura dall’elenco.", i+1))
+			return
+		}
+		if err != nil {
+			unavailable()
+			return
+		}
+		checked[code] = true
+	}
+	if !revise {
+		if issue, err := input.validateAccounts(ctx, tx, previous); err != nil {
+			unavailable()
+			return
+		} else if issue != nil {
+			fieldProblem(w, issue.path, issue.message)
+			return
+		}
+		input.stamp(previous, user.Username)
+	}
+	body, err := json.Marshal(input.draftBody)
+	if err != nil {
+		unavailable()
+		return
+	}
+	status := 200
+	if revise {
+		status = 201
+		err = tx.QueryRowContext(ctx, `INSERT INTO rds_drafts(site_id,requester,updated_by,body,predecessor)
+ SELECT site_id,$2,$2,body,id FROM rds_drafts WHERE id::text=$1
+ ON CONFLICT(predecessor) DO NOTHING RETURNING id::text`, id, user.Username).Scan(&id)
+		if errors.Is(err, sql.ErrNoRows) {
+			problem(w, 409, "already_revised", "Esiste già una revisione di questa pratica.")
+			return
+		}
+	} else if id == "" {
+		status = 201
+		err = tx.QueryRowContext(ctx, "INSERT INTO rds_drafts(site_id,requester,updated_by,body) VALUES($1,$2,$2,$3) RETURNING id::text", input.Site, user.Username, body).Scan(&id)
+	} else {
+		_, err = tx.ExecContext(ctx, "UPDATE rds_drafts SET body=$1,version=version+1,updated_by=$2,updated_at=now() WHERE id::text=$3", body, user.Username, id)
+	}
+	if err != nil {
+		unavailable()
+		return
+	}
+	err = tx.QueryRowContext(ctx, "SELECT "+draftFields+" || d.body"+visibleDrafts+"WHERE d.id::text=$2", user.Username, id).Scan(&result)
+	if err != nil || tx.Commit() != nil {
+		unavailable()
+		return
+	}
+	writeJSON(w, status, result)
+}
+
+func fieldProblem(w http.ResponseWriter, path, message string) {
+	w.Header().Set("Content-Type", "application/problem+json")
+	writeJSON(w, 422, map[string]any{"code": "invalid_field", "message": message, "fieldErrors": map[string]string{path: message}})
+}

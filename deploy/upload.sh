@@ -13,8 +13,8 @@ printf '%s\n' "$DEPLOY_SSH_KEY" > "$ssh_files/key"
 printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$ssh_files/known_hosts"
 
 ssh -i "$ssh_files/key" -o BatchMode=yes -o IdentitiesOnly=yes \
-  -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$ssh_files/known_hosts" \
-  -l "$DEPLOY_USER" "$DEPLOY_HOST" "
+	-o StrictHostKeyChecking=yes -o UserKnownHostsFile="$ssh_files/known_hosts" \
+	-l "$DEPLOY_USER" "$DEPLOY_HOST" "
     set -eu
     work=\$(mktemp -d)
     trap 'rm -f -- \"\$work/osiris.tar.gz\" \"\$work/activate.sh\"; rmdir -- \"\$work\"' EXIT

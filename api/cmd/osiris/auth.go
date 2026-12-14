@@ -34,10 +34,21 @@ func newHandler(db *sql.DB, webDir string, secure bool) http.Handler {
 	mux.HandleFunc("GET /api/session", auth.session)
 	mux.HandleFunc("POST /api/session", auth.login)
 	mux.HandleFunc("DELETE /api/session", auth.logout)
+	for _, method := range []string{"GET", "POST", "PUT"} {
+		mux.HandleFunc(method+" /api/tables/{kind}", auth.requireAdmin(auth.tables))
+	}
+	mux.HandleFunc("POST /api/tables/{kind}/query", auth.requireAdmin(auth.queryTables))
 	mux.HandleFunc("GET /api/users", auth.requireAdmin(auth.listUsers))
 	mux.HandleFunc("POST /api/users", auth.requireAdmin(auth.createUser))
 	mux.HandleFunc("GET /api/user-groups", auth.requireAdmin(auth.listGroups))
 	mux.HandleFunc("POST /api/user-groups", auth.requireAdmin(auth.createGroup))
+	mux.HandleFunc("GET /api/rds", auth.drafts)
+	mux.HandleFunc("POST /api/rds", auth.drafts)
+	mux.HandleFunc("POST /api/rds/{id}/revisions", auth.drafts)
+	mux.HandleFunc("GET /api/rds/parties", auth.drafts)
+	mux.HandleFunc("GET /api/rds/accounting", auth.drafts)
+	mux.HandleFunc("GET /api/rds/{id}", auth.drafts)
+	mux.HandleFunc("PUT /api/rds/{id}", auth.drafts)
 	mux.HandleFunc("/api/", http.NotFound)
 	if webDir != "" {
 		mux.Handle("GET /assets/", http.FileServer(http.Dir(webDir)))
@@ -45,7 +56,7 @@ func newHandler(db *sql.DB, webDir string, secure bool) http.Handler {
 			w.Header().Set("Cache-Control", "no-store")
 			http.ServeFile(w, r, filepath.Join(webDir, "release.json"))
 		})
-		for _, route := range []string{"GET /{$}", "GET /admin"} {
+		for _, route := range []string{"GET /{$}", "GET /admin", "GET /admin/tabelle", "GET /rds", "GET /rds/{id}"} {
 			mux.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Cache-Control", "no-cache")
 				http.ServeFile(w, r, filepath.Join(webDir, "index.html"))
@@ -64,6 +75,8 @@ func (a auth) ready(w http.ResponseWriter, r *http.Request) {
 	err := a.db.QueryRowContext(r.Context(), `
 		SELECT to_regclass('app_users') IS NOT NULL AND to_regclass('login_sessions') IS NOT NULL
 			AND to_regclass('user_groups') IS NOT NULL AND to_regclass('user_group_memberships') IS NOT NULL
+			AND to_regclass('rds_sites') IS NOT NULL AND to_regclass('rds_draft_access') IS NOT NULL
+			AND to_regclass('rds_drafts') IS NOT NULL AND to_regclass('material_units') IS NOT NULL AND to_regclass('reference_entries') IS NOT NULL
 	`).Scan(&schemaReady)
 	if err != nil || !schemaReady {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "unavailable"})
@@ -73,15 +86,19 @@ func (a auth) ready(w http.ResponseWriter, r *http.Request) {
 }
 
 func writeJSON(w http.ResponseWriter, status int, value any) {
-	w.Header().Set("Content-Type", "application/json")
+	if w.Header().Get("Content-Type") == "" {
+		w.Header().Set("Content-Type", "application/json")
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(value)
 }
 
 type identity struct {
-	Authenticated bool `json:"authenticated"`
-	IsAdmin       bool `json:"isAdmin"`
+	Username      string `json:"username,omitempty"`
+	ExpiresAt     int64  `json:"expiresAt,omitempty"`
+	Authenticated bool   `json:"authenticated"`
+	IsAdmin       bool   `json:"isAdmin"`
 }
 
 func (a auth) session(w http.ResponseWriter, r *http.Request) {
@@ -97,12 +114,12 @@ func (a auth) currentIdentity(r *http.Request) (identity, error) {
 	var user identity
 	if digest := sessionDigest(r); digest != nil {
 		err := a.db.QueryRowContext(r.Context(), `
-			SELECT EXISTS (
+			SELECT s.username, extract(epoch from s.expires_at)::bigint, EXISTS (
 				SELECT 1 FROM user_group_memberships m JOIN user_groups g ON g.id = m.group_id
 				WHERE m.username = s.username AND g.is_admin
 			) FROM login_sessions s
 			WHERE s.token_digest = $1 AND s.expires_at > now()
-		`, digest).Scan(&user.IsAdmin)
+		`, digest).Scan(&user.Username, &user.ExpiresAt, &user.IsAdmin)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return identity{}, err
 		}
@@ -178,7 +195,7 @@ func (a auth) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.setCookie(w, base64.RawURLEncoding.EncodeToString(token), int(sessionLifetime.Seconds()))
-	writeJSON(w, http.StatusOK, identity{Authenticated: true, IsAdmin: admin})
+	writeJSON(w, http.StatusOK, identity{Authenticated: true, IsAdmin: admin, Username: credentials.Username, ExpiresAt: expires.Unix()})
 }
 
 func (a auth) logout(w http.ResponseWriter, r *http.Request) {

@@ -7,7 +7,7 @@ SMOKE_URL=${SMOKE_URL%/}
 export SMOKE_URL
 
 actual=$(curl --fail --silent --show-error --retry 10 --retry-connrefused \
-  "$SMOKE_URL/release.json" | jq -er .artifact)
+	"$SMOKE_URL/release.json" | jq -er .artifact)
 [[ "$actual" == "$artifact" ]]
 
 cd smoke

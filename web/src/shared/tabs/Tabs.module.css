@@ -1,0 +1,48 @@
+.tabs {
+	display: flex;
+	align-items: center;
+	overflow-x: auto;
+	white-space: nowrap;
+	padding-inline: 8px;
+	gap: 4px;
+	border-bottom: 1px solid var(--line);
+}
+
+.tabs button {
+	flex: none;
+	padding: 11px 15px;
+	color: var(--muted);
+	border-radius: 9px 9px 0 0;
+	border-bottom: 3px solid transparent;
+}
+
+.tabs button:hover {
+	background: #f3f6fc;
+}
+
+.tabs button:active {
+	background: #e6edfa;
+}
+
+.tabs button:focus-visible {
+	outline-offset: -3px;
+}
+
+.tabs button[aria-selected="true"] {
+	border-color: var(--blue);
+	color: var(--blue);
+}
+
+.tabs b {
+	padding: 3px 8px;
+	border-radius: 7px;
+	background: #e2e9f4;
+	color: #465e81;
+	font-size: 12px;
+	font-weight: 550;
+}
+
+.tabs [aria-selected="true"] b {
+	background: #dce8ff;
+	color: #174acc;
+}

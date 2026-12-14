@@ -1,7 +1,8 @@
+import { ListView } from "../../shared/list/ListView";
 import { useCustom } from "@refinedev/core";
 import { type FormEvent, useState } from "react";
-import { dataProvider } from "./dataProvider";
-import styles from "./App.module.css";
+import { dataProvider } from "../../dataProvider";
+import styles from "../../App.module.css";
 
 type Group = { id: number; name: string };
 type User = { username: string; groups: string };
@@ -62,11 +63,26 @@ export function UserManagement () {
 			<h2 id="new-user">Nuovo utente</h2>
 			<form method="post" aria-labelledby="new-user" onSubmit={(event) => void save(event, "user")}>
 				<label htmlFor="new-username">Nome utente</label>
-				<input id="new-username" name="username" autoComplete="section-newuser username"
-				       autoCapitalize="none" autoCorrect="off" spellCheck={false} required maxLength={128}/>
+				<input
+					id="new-username"
+					name="username"
+					autoComplete="section-newuser username"
+					autoCapitalize="none"
+					autoCorrect="off"
+					spellCheck={false}
+					required
+					maxLength={128}
+				/>
 				<label htmlFor="new-password">Password (almeno 8 caratteri)</label>
-				<input id="new-password" name="password" type="password" autoComplete="section-newuser new-password"
-				       required minLength={8} maxLength={1024}/>
+				<input
+					id="new-password"
+					name="password"
+					type="password"
+					autoComplete="section-newuser new-password"
+					required
+					minLength={8}
+					maxLength={1024}
+				/>
 				<fieldset className={styles.groups}>
 					<legend>Gruppi (almeno uno)</legend>
 					{groups.query.isPending && <p>Caricamento…</p>}
@@ -77,13 +93,17 @@ export function UserManagement () {
 						</label>
 					))}
 				</fieldset>
-				<button type="submit" disabled={pending || !groupList}>Crea utente</button>
+				<button type="submit" disabled={pending || !groupList}>
+					Crea utente
+				</button>
 			</form>
 			<h2 id="new-group">Nuovo gruppo</h2>
 			<form method="post" aria-labelledby="new-group" onSubmit={(event) => void save(event, "group")}>
 				<label htmlFor="group-name">Nome del gruppo</label>
 				<input id="group-name" name="name" required maxLength={100}/>
-				<button type="submit" disabled={pending}>Crea gruppo</button>
+				<button type="submit" disabled={pending}>
+					Crea gruppo
+				</button>
 			</form>
 			{notice && <p role="status">{notice}</p>}
 			{error && <p role="alert">{error}</p>}
@@ -91,12 +111,15 @@ export function UserManagement () {
 			{users.query.isPending && <p>Caricamento…</p>}
 			{users.query.isError && <p role="alert">Impossibile caricare gli utenti.</p>}
 			{userList && (
-				<table className={styles.users}>
-					<thead><tr><th scope="col">Nome utente</th><th scope="col">Gruppi</th></tr></thead>
-					<tbody>{userList.map((user) => (
-						<tr key={user.username}><td>{user.username}</td><td>{user.groups || "Nessuno"}</td></tr>
-					))}</tbody>
-				</table>
+				<ListView
+					label="Utenti registrati"
+					rows={userList}
+					rowKey={(user) => user.username}
+					columns={[
+						{ key: "username", label: "Nome utente", width: 150, value: (user) => user.username },
+						{ key: "groups", label: "Gruppi", width: 150, value: (user) => user.groups || "Nessuno" },
+					]}
+				/>
 			)}
 		</>
 	);

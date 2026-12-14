@@ -12,13 +12,13 @@ supply field and action references. The following navigation defines the layout 
 After each login, the operator lands on `Scrivania`. A sidebar on the left provides navigation, and the selected
 page occupies the remaining space.
 
-| Sidebar entry | Pages |
-|---|---|
-| `Scrivania` | |
-| `RDS` | `Approvazioni`, `Richieste di Spedizione` |
+| Sidebar entry                    | Pages                                       |
+|----------------------------------|---------------------------------------------|
+| `Scrivania`                      |                                             |
+| `RDS`                            | `Approvazioni`, `Richieste di Spedizione`   |
 | `UFFICIO RICEZIONE & SPEDIZIONE` | `Entrata Merce`, `Uscita Merce`, `Giacenze` |
-| `CUSTOM & LOGISTICS` | `Pratiche Import`, `Pratiche Export` |
-| `ADMIN` | `Tabelle`, `Utenti` |
+| `CUSTOM & LOGISTICS`             | `Pratiche Import`, `Pratiche Export`        |
+| `ADMIN`                          | `Tabelle`, `Utenti`                         |
 
 At the bottom of the sidebar, `Profilo` opens a small menu with settings and sign-out. A robot icon labeled
 `Aiuto` or `HELP` opens the help chat.
@@ -37,14 +37,14 @@ performing the permitted action. They can also perform the same operations throu
 ## Users, sites, and permissions
 
 - An operator can work at one or more sites and hold multiple roles. Existing areas include
-  `Ufficio Ricezione & Spedizione`, `Custom & Logistics`, `External`, and `Admin`.
+	`Ufficio Ricezione & Spedizione`, `Custom & Logistics`, `External`, and `Admin`.
 - `Divisione` identifies the operator's organizational site. `Sito` identifies the document's site. Keep both concepts
-  available when determining access or routing work.
+	available when determining access or routing work.
 - Apply the same permission model across Osiris. Grant read-only access, ordinary editing within workflow rules, and
-  administrative override rights that allow authorized users to edit otherwise locked records.
+	administrative override rights that allow authorized users to edit otherwise locked records.
 - Support user-specific permission adjustments, including access at additional sites. Evaluate permissions by action,
-  site, and department in Go, including list results and attachment downloads. Define the precedence between role grants
-  and user-specific adjustments before implementing access rules.
+	site, and department in Go, including list results and attachment downloads. Define the precedence between role grants
+	and user-specific adjustments before implementing access rules.
 
 ## Accounting and project references across documents
 
@@ -74,23 +74,23 @@ activities, approver assignments, and packaging records. Packaging can contain m
 ### Request lifecycle
 
 1. Create an RDS in `Bozza`. Enter the header, add the requested material lines, upload supporting attachments, and
-   enter packaging if it is already known.
+	enter packaging if it is already known.
 2. Select the approvers and their sequence numbers, then submit the request `In Firma`. Each approver assignment records
-   `Sequenza`, `Divisione`, `Ruolo`, and `Utente`. Approval proceeds in sequence. Assignments with the same sequence
-   number are active in parallel. Every assignment must be satisfied before the next stage opens. A named assignment
-   requires the selected user to sign. Leave `Utente` blank to allow any eligible user in the selected role to sign. If
-   three signatures are required from a role, create three assignments for the role at the same sequence with `Utente`
-   blank. Three distinct eligible users must sign. The legacy `Carica Approvatori` action indicates that approvers can
-   also be loaded through a shortcut. Its source and selection rules are open.
+	`Sequenza`, `Divisione`, `Ruolo`, and `Utente`. Approval proceeds in sequence. Assignments with the same sequence
+	number are active in parallel. Every assignment must be satisfied before the next stage opens. A named assignment
+	requires the selected user to sign. Leave `Utente` blank to allow any eligible user in the selected role to sign. If
+	three signatures are required from a role, create three assignments for the role at the same sequence with `Utente`
+	blank. Three distinct eligible users must sign. The legacy `Carica Approvatori` action indicates that approvers can
+	also be loaded through a shortcut. Its source and selection rules are open.
 3. A rejection moves the request to `Rifiutata`. The operator can create a new RDS from the rejected one with the next
-   progressive number. Copy the entire request into the new `Bozza`, including its header, material lines,
-   attachments, activities, approver assignments, and packaging. The original retains its rejected state. Operators
-   correct the error in the new draft before submitting it for fresh signatures. This is the routine correction workflow
-   and requires no administrator intervention.
+	progressive number. Copy the entire request into the new `Bozza`, including its header, material lines,
+	attachments, activities, approver assignments, and packaging. The original retains its rejected state. Operators
+	correct the error in the new draft before submitting it for fresh signatures. This is the routine correction workflow
+	and requires no administrator intervention.
 4. An approved request goes to the `Ufficio Ricezione & Spedizione` for consolidation. `Autorizzata` is visible in the
-   legacy status field. See the warehouse workflow below for consolidation and DDC issuance.
-   During consolidation, warehouse operators can add packaging, adjust packaging entered by the requester, and place
-   packages inside other packages.
+	legacy status field. See the warehouse workflow below for consolidation and DDC issuance.
+	During consolidation, warehouse operators can add packaging, adjust packaging entered by the requester, and place
+	packages inside other packages.
 
 ### Header and related actions
 
@@ -105,17 +105,17 @@ activities, approver assignments, and packaging records. Packaging can contain m
 ### Material lines (`RDS Merce`)
 
 - Capture the material code and description, part number, serial number, batch, material type, country of origin, and
-  whether the information is partial (`Informazioni Parziali`).
+	whether the information is partial (`Informazioni Parziali`).
 - Capture export-control flags (`Export Controlled`, `Ex Art. 28`, `Dual Use`, `Legge 185/90`), export code, and
-  security classification. Line-level accounting and project references include `Commessa`, `CIG`, `CUP`, `Programma`,
-  and `CdC`.
+	security classification. Line-level accounting and project references include `Commessa`, `CIG`, `CUP`, `Programma`,
+	and `CdC`.
 - Record `UM`, quantity, unit net weight, and unit value. The legacy example shows total net weight and total value as
-  the respective unit amounts multiplied by quantity. The example displays values in EUR. Currency handling and rounding
-  rules are open.
+	the respective unit amounts multiplied by quantity. The example displays values in EUR. Currency handling and rounding
+	rules are open.
 - Capture transport requirements and associated details for refrigeration, hydraulic tail lift, dangerous goods, and
-  X-ray suitability. Capture the `Capex/Cespite` flag and CAPEX code for company assets.
+	X-ray suitability. Capture the `Capex/Cespite` flag and CAPEX code for company assets.
 - The legacy editor can read both Packing List and Shipping List CSV files. Their formats, validation, and rules for
-  adding or updating lines need confirmation. Material lines display creation and last-modification details.
+	adding or updating lines need confirmation. Material lines display creation and last-modification details.
 
 ### Activities (`Attività`)
 
@@ -133,13 +133,13 @@ metadata in PostgreSQL. Authorize uploads and downloads against the associated r
 ### Packages (`Colli/Imballi`)
 
 - A package has `Bollini MEM`, box type and description, `Box ID`, length, width and height in centimeters, and tare,
-  net and gross weight in kilograms. It also records stackability and shock-recorder flags with associated details, plus
-  creation and last-modification information.
+	net and gross weight in kilograms. It also records stackability and shock-recorder flags with associated details, plus
+	creation and last-modification information.
 - In `Dettaglio Contenuto`, operators can associate or dissociate material and see the material code, description, unit
-  net weight, and quantity packed. The legacy `Calcola da contenuto` action derives weight from contents.
+	net weight, and quantity packed. The legacy `Calcola da contenuto` action derives weight from contents.
 - The requester can propose the packaging before warehouse handoff. At consolidation, the warehouse can revise the
-  proposal or place one package inside another. Confirm the rules for splitting a material line across packages,
-  treating unpacked quantities, calculating nested weights, and completing consolidation.
+	proposal or place one package inside another. Confirm the rules for splitting a material line across packages,
+	treating unpacked quantities, calculating nested weights, and completing consolidation.
 
 ## Ufficio Ricezione & Spedizione (warehouse)
 
@@ -150,17 +150,17 @@ international movements.
 ### Inbound goods (`Entrata Merce (CMR)`)
 
 1. **Domestic receipt.** The warehouse can create a CMR from scratch. When it confirms the receipt through
-   `Completa`, book the quantities into inventory at the receipt's site. Keep each received quantity traceable to
-   the CMR and material line that brought it in.
+	`Completa`, book the quantities into inventory at the receipt's site. Keep each received quantity traceable to
+	the CMR and material line that brought it in.
 2. **International receipt with an import case.** An international CMR requires a linked, confirmed `Pratica Import`
-   before warehouse confirmation. The usual path starts from an import case managed by `Custom & Logistics`. The
-   warehouse creates
-   the CMR from that case and confirms it to close the receipt procedure.
+	before warehouse confirmation. The usual path starts from an import case managed by `Custom & Logistics`. The
+	warehouse creates
+	the CMR from that case and confirms it to close the receipt procedure.
 3. **International goods arrive before the import case exists.** The warehouse can record the physical arrival as
-   a draft CMR. CMR confirmation stays unavailable until a linked import case has been confirmed. Once the draft receipt
-   is ready,
-   the warehouse uses `Invia a Custom & Logistics` to request the import case for that CMR. Once `Custom & Logistics`
-   confirms the linked import case, the warehouse can confirm the receipt and close the procedure.
+	a draft CMR. CMR confirmation stays unavailable until a linked import case has been confirmed. Once the draft receipt
+	is ready,
+	the warehouse uses `Invia a Custom & Logistics` to request the import case for that CMR. Once `Custom & Logistics`
+	confirms the linked import case, the warehouse can confirm the receipt and close the procedure.
 
 ### Site inventory and traceability
 
@@ -176,15 +176,15 @@ Within their authorized scope, warehouse operators can open RDS records in read-
 on an approved RDS is limited to `Colli/Imballi` during consolidation.
 
 1. The warehouse takes an approved RDS, enters the `Bollini MEM`, and creates or adjusts the packaging. It can revise
-   the requester's package assignments and nest packages. The legacy `Colli/Imballi` area exposes `Consolida` to
-   finish this work.
+	the requester's package assignments and nest packages. The legacy `Colli/Imballi` area exposes `Consolida` to
+	finish this work.
 2. For a domestic RDS, the warehouse can issue the DDC directly from the consolidated RDS.
 3. For an international RDS, `Custom & Logistics` continues the process by creating the `Pratica Export` from the
-   consolidated RDS. The warehouse can create the DDC from the export case after `Custom & Logistics` confirms the
-   export case. Keep the DDC traceable to the original
-   RDS and the export case.
+	consolidated RDS. The warehouse can create the DDC from the export case after `Custom & Logistics` confirms the
+	export case. Keep the DDC traceable to the original
+	RDS and the export case.
 4. The legacy DDC shows `Bozza` and a `Completa` action. The checks required to complete the DDC and the timing of
-   any stock changes still need confirmation.
+	any stock changes still need confirmation.
 
 ### CMR and DDC data visible in the legacy application
 
@@ -219,29 +219,29 @@ the work overlaps and include the customs information specific to export.
 ### Import cases (`Pratiche Import`)
 
 - **Import-led receipt.** Create an import case from scratch in `Bozza`. Use `Conferma` to confirm it and send it
-  to the relevant warehouse. The warehouse can then create the linked `Entrata Merce (CMR)` from the import case.
+	to the relevant warehouse. The warehouse can then create the linked `Entrata Merce (CMR)` from the import case.
 - **Receipt-led import.** Take an existing international CMR from `CMR Attesa Pratica` after the warehouse requests
-  an import case. Create and link the import case to that receipt. The warehouse continues with the existing CMR and
-  can confirm it after `Custom & Logistics` confirms the linked import case.
+	an import case. Create and link the import case to that receipt. The warehouse continues with the existing CMR and
+	can confirm it after `Custom & Logistics` confirms the linked import case.
 - The legacy import header includes an identifier made up of year, `IM`, and sequence, opening date and time,
-  `Comunitario`, case status, completion percentage, compiler, `Divisione`, RDS reference, and creation and
-  modification details. The destination records the site, address, recipient, email, and phone. The
-  `Cliente / Fornitore` section records name, address, and `Provenienza`.
+	`Comunitario`, case status, completion percentage, compiler, `Divisione`, RDS reference, and creation and
+	modification details. The destination records the site, address, recipient, email, and phone. The
+	`Cliente / Fornitore` section records name, address, and `Provenienza`.
 
 ### Export cases (`Pratiche Export`)
 
 - Take a consolidated international RDS from `RDS Estere` and create the linked export case. Carry over the
-  consolidated RDS data, including material lines and the final packaging structure, with its material assignments,
-  nested packages, and `Bollini MEM`. Keep the RDS reference visible. `Custom & Logistics` must confirm the export
-  case before the warehouse can create the `Uscita Merce (DDC)` from it.
+	consolidated RDS data, including material lines and the final packaging structure, with its material assignments,
+	nested packages, and `Bollini MEM`. Keep the RDS reference visible. `Custom & Logistics` must confirm the export
+	case before the warehouse can create the `Uscita Merce (DDC)` from it.
 - The legacy export header shows year, `EX`, and sequence, requester, opening date and time, `Comunitario`, case
-  status, completion percentage, compiler, `Divisione`, and creation and modification details. It shows
-  `Conferma` on a draft. The customer or supplier has name, address, `Provenienza`, point of contact, email, and
-  phone. The transferee has name and attention contact. The customs broker has name, phone, attention contact, and
-  email.
+	status, completion percentage, compiler, `Divisione`, and creation and modification details. It shows
+	`Conferma` on a draft. The customer or supplier has name, address, `Provenienza`, point of contact, email, and
+	phone. The transferee has name and attention contact. The customs broker has name, phone, attention contact, and
+	email.
 - The legacy search supports year, site, date, export number, compiler, party name and role, customs declaration
-  number and date, partial MRN, case status (`Bozza`, `Completata`, `Annullata`), and internal status. Party
-  roles include customer or supplier, carrier, transferee, and notifying party.
+	number and date, partial MRN, case status (`Bozza`, `Completata`, `Annullata`), and internal status. Party
+	roles include customer or supplier, carrier, transferee, and notifying party.
 
 ### Customs case data and related work
 
@@ -250,20 +250,20 @@ Both legacy case editors show `Dati Principali`, `Trade Compliance`, and `Dati B
 `Vedi Processi Correlati` actions.
 
 - **Customs operator data.** The IM and EX headers show Intrastat type, reason, transport mode, transaction nature,
-  case type, shared accounting and project references, courier, customs agent, transporter, notes, AWB, HAWB,
-  carrier document number and date, ESA form, Incoterms, customs restriction flag, T1, EUR1, and T2L. The import
-  screen also shows `Dichiarazione di Intenti`.
+	case type, shared accounting and project references, courier, customs agent, transporter, notes, AWB, HAWB,
+	carrier document number and date, ESA form, Incoterms, customs restriction flag, T1, EUR1, and T2L. The import
+	screen also shows `Dichiarazione di Intenti`.
 - **Declaration data.** The import `Dati Bolla` screen shows declaration number and date, MRN, duty deadline,
-  payment date, net weight, statistical value, `Ammontare Op.`, charges, duty, VAT, total, and residual amount.
-  Charges, duty, and VAT have rate and amount fields.
+	payment date, net weight, statistical value, `Ammontare Op.`, charges, duty, VAT, total, and residual amount.
+	Charges, duty, and VAT have rate and amount fields.
 - **Import invoices.** The `Fatture` screen shows a Packing List reference, supplier invoice number and date, currency,
-  exchange rate, invoice totals in transaction currency and euros, and total net and gross weights. Package rows
-  show type, description, box ID, dimensions, tare, net and gross weights, and creation and modification users.
+	exchange rate, invoice totals in transaction currency and euros, and total net and gross weights. Package rows
+	show type, description, box ID, dimensions, tare, net and gross weights, and creation and modification users.
 - **Import invoice lines.** The `Righe Fattura` screen shows material code and description, order or contract, part and
-  serial numbers, origin country, shared accounting and project references, customs code, export-control flags,
-  export code, security classification, unit of measure, quantity, unit and total values, unit and total net
-  weights, `Reso`, `Residuo`, and `Informazioni Parziali`. Transport details cover refrigeration, hydraulic
-  tail lift, dangerous goods, and X-ray suitability. Lines also store `Capex/Cespite`, CAPEX code, and audit details.
+	serial numbers, origin country, shared accounting and project references, customs code, export-control flags,
+	export code, security classification, unit of measure, quantity, unit and total values, unit and total net
+	weights, `Reso`, `Residuo`, and `Informazioni Parziali`. Transport details cover refrigeration, hydraulic
+	tail lift, dangerous goods, and X-ray suitability. Lines also store `Capex/Cespite`, CAPEX code, and audit details.
 
 The legacy menu also exposes `Shipping List Import`, `Shipping List Export`, and `Tabelle Base`. Their operating rules,
 cost tracking, and the details of export invoices and declarations need
@@ -340,23 +340,23 @@ runtime and development setup. `web/` contains the React, TypeScript, Refine and
 Go API. `db/migrations/` contains Goose migrations for PostgreSQL.
 
 - Route resource operations through Refine's `dataProvider` and update the TypeScript caller and Go contract together.
-  Add a Goose migration for deployed schema changes and account for existing records.
+	Add a Goose migration for deployed schema changes and account for existing records.
 - Preserve the local draft through typing and cache refreshes. Give keyboard shortcuts and their corresponding buttons
-  the same behavior. Capture the current cell's value before saving and verify the saved draft can be reopened from its
-  URL.
+	the same behavior. Capture the current cell's value before saving and verify the saved draft can be reopened from its
+	URL.
 - Check the server-side version when multiple operators can edit a shipment. Return a conflict the frontend can
-  recognize and preserve the operator's local edits.
+	recognize and preserve the operator's local edits.
 - For confirmations that change stock, validate shipment status and affected quantities within the transaction that
-  records the stock movements. Repeating the same confirmation must affect stock only once.
+	records the stock movements. Repeating the same confirmation must affect stock only once.
 - Verify permissions with both in-scope and out-of-scope sites. Use fictitious data for tests and trial migrations.
 
 ## Open workflow questions
 
 1. Does a rejection immediately close the RDS while parallel signatures are pending? Who receives approval
-   notifications? yes. All the peaple with a certian role or the user specified.
-2. Which segment of `Pratica` is incremented when a new draft is created from a rejected request? there is the revision 
-   number. prat: 000005-2 for example.
+	notifications? yes. All the peaple with a certian role or the user specified.
+2. Which segment of `Pratica` is incremented when a new draft is created from a rejected request? there is the revision
+	number. prat: 000005-2 for example.
 3. When do confirmed international CMR receipts become available in site inventory? Do any receipt reasons or customs
-   statuses affect availability? when the receipt is confirmed.
+	statuses affect availability? when the receipt is confirmed.
 4. When does an RDS reserve stock, if at all, and when does the DDC deduct it? Can one RDS draw from multiple sites
-   or be fulfilled through multiple DDCs? yes. it can draw from multiple sites.
+	or be fulfilled through multiple DDCs? yes. it can draw from multiple sites.
