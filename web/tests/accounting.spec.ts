@@ -94,7 +94,7 @@ test("RDS opening date, project codes and program override survive save", async 
 	await expect(field("Altro")).toHaveCount(0);
 	await expect(field("Indirizzo")).toHaveAttribute("type", "text");
 	await expect(field("Dettagli collaudo")).toHaveAttribute("placeholder", "Dettagli collaudo");
-	await expect(field("Richiedente")).toHaveCSS("background-color", "rgb(226, 229, 234)");
+	await expect(field("Richiedente")).toHaveCSS("background-color", "#e2e5ea");
 	await expect(field("Data apertura")).toHaveCSS("height", "38px");
 	await expect(page.locator('[name="reason"]')).toHaveCSS("height", "38px");
 	const inspection = field("Obbligo collaudo").locator("../..");
