@@ -3,8 +3,12 @@ import { createContext, useContext } from "react";
 import Big from "big.js";
 import { useFormContext, type FieldPath } from "react-hook-form";
 import { headerFields, commonFields, lineFields, boxFields, approverFields } from "./fields";
-import type { Row, Site, Unit } from "./types";
+import type { Catalogs, Row, Site, Unit } from "./types";
 import { PartyPicker, type PartyField } from "./PartyPicker";
+import type { CountryCode } from "libphonenumber-js/max";
+import { contactErrors, phoneFields } from "./contacts";
+import { CountryField, PhoneField } from "./RecipientFields";
+import { CatalogPicker, type Entry } from "../../shared/catalog/CatalogPicker";
 import s from "./Shipment.module.css";
 
 type Groups = Record<string, Record<string, readonly [string, string]>>;
@@ -23,6 +27,10 @@ type Line = Merge<Fields<typeof lineFields>> & Fields<typeof commonFields> & Aud
 type Box = Merge<Fields<typeof boxFields>> & AuditData & { id: string; contents: Record<string, string> };
 export type Values = Merge<Fields<typeof headerFields>> &
 	Fields<typeof commonFields> & {
+	phoneCountry: CountryCode;
+	incotermsName: string;
+	incotermsPlace: string;
+	currencyName: string;
 	recipientCode: string;
 	recipientAddressId: string;
 	division: string;
@@ -49,6 +57,11 @@ export function defaults<T extends Groups> (groups: T) {
 // Keep retired fields on existing drafts when submitting the full body.
 export const emptyHeader = {
 	...defaults({ ...headerFields, ...commonFields }),
+	phoneCountry: "IT" as CountryCode,
+	incotermsName: "",
+	incotermsPlace: "",
+	currency: "EUR",
+	currencyName: "",
 	recipientCode: "",
 	recipientAddressId: "",
 	openingDate: "",
@@ -66,7 +79,11 @@ export function editableRow<T extends AuditData> (row: T) {
 }
 
 export type Issue = { name: string; message: string };
-export const DraftContext = createContext<{ units: Unit[]; issue?: Issue }>({ units: [] });
+export const DraftContext = createContext<{
+	catalogs: Catalogs;
+	units: Unit[];
+	issue?: Issue;
+}>({ catalogs: {}, units: [] });
 
 export function quantityLabel (value: string, unit: string) {
 	return !value ? "—" : !unit || unit === "NR" ? value : value + " " + unit;
@@ -91,8 +108,16 @@ export function values (row: RecordData): Values {
 	for (const name of Object.keys(header) as (keyof typeof header)[]) {
 		if (row[name] != null) Object.assign(header, { [name]: row[name] });
 	}
+	if (!row.currency && !row.currencyName) {
+		header.currency = emptyHeader.currency;
+		header.currencyName = emptyHeader.currencyName;
+	} else {
+		header.currency = row.currency || "";
+		header.currencyName = row.currencyName || "";
+	}
 	return {
 		...header,
+		...phoneFields(header.phone, header.countryCode),
 		siteId: row.siteId,
 		lines: row.lines.map((line) => ({ ...emptyLine, ...line })),
 		boxes: row.boxes ?? [],
@@ -130,18 +155,28 @@ export function Audit ({ data }: { data?: AuditData }) {
 }
 
 export function GroupsForm ({
-										 groups,
-										 prefix = "",
-										 sites = [],
-										 index,
+	                            groups,
+	                            prefix = "",
+	                            sites = [],
+	                            index,
 									 }: {
 	groups: Groups;
 	prefix?: string;
 	sites?: Site[];
 	index?: number;
 }) {
-	const { units, issue } = useContext(DraftContext);
-	const { register, watch } = useFormContext<Values>();
+	const { catalogs, units, issue } = useContext(DraftContext);
+	const { register, watch, setValue } = useFormContext<Values>();
+	const options: Record<string, Entry[]> = {
+		incoterms: (catalogs.incoterms ?? []).map(({ code, name }) => ({ code, description: name })),
+		currency: (catalogs.currencies ?? []).map(({ code, name }) => ({ code, description: name })),
+		porto: (catalogs.porto ?? []).map(({ code, name }) => ({ code, label: name })),
+		kind: (catalogs.kinds ?? []).map(({ code, name }) => ({ code, label: name })),
+		choice: (catalogs.choices ?? []).map(({ code, name }) => ({ code, label: name })),
+		unit: units.map(({ code, label }) => ({ code, description: label })),
+		site: sites.map((site) => ({ code: site.id, label: site.name, keywords: site.code })),
+	};
+	const errors = groups.Destinatario ? contactErrors(watch()) : undefined;
 	return (
 		<>
 			{Object.entries(groups).map(([title, group]) => (
@@ -171,14 +206,41 @@ export function GroupsForm ({
 							if (type === "party") {
 								return <PartyPicker key={key} name={key as PartyField} label={label}/>;
 							}
+							if (key === "countryCode") return null;
+							if (key === "country") return <CountryField key={key}/>;
+							if (key === "phone") return <PhoneField key={key} error={errors?.phone || ""}/>;
+							const error = key === "contact" || key === "email" ? errors?.[key] : undefined;
 							const invalid = issue?.name === name;
+							const caption = index === undefined ? label : label + " " + (index + 1);
+							if (options[type]) {
+								const description = type === "currency" ? "currencyName" : type === "incoterms" ? "incotermsName" : undefined;
+								return (
+									<CatalogPicker
+										key={name}
+										name={name}
+										label={caption}
+										placeholder={"Cerca " + label}
+										entries={options[type]}
+										value={String(watch(name) || (type === "currency" ? watch("currencyName") : ""))}
+										description={description && watch(description)}
+										invalid={invalid}
+										clearable={type !== "unit" && type !== "currency"}
+										onSelect={(code) => {
+											setValue(name, code, { shouldDirty: true });
+											if (description) {
+												const entry = options[type].find((item) => item.code === code);
+												setValue(description, entry?.description ?? "", { shouldDirty: true });
+											}
+										}}
+									/>
+								);
+							}
 							const input = {
 								...register(name),
-								"aria-invalid": invalid || undefined,
+								title: error || undefined,
+								"aria-invalid": invalid || !!error || undefined,
 								"aria-describedby": invalid ? "field-error" : undefined,
 							};
-							const current = type === "site" || type === "unit" ? String(watch(name) ?? "") : "";
-							const caption = index === undefined ? label : label + " " + (index + 1);
 							if (type === "check")
 								return (
 									<label key={name} className={s.check}>
@@ -192,47 +254,14 @@ export function GroupsForm ({
 									className={type === "area" || key.endsWith("Notes") ? s.fullRow : undefined}
 								>
 									{label}
-									{type === "unit" ? (
-										<select {...input} aria-label={caption}>
-											{current && !units.some((u) => u.code === current) && (
-												<option value={current}>
-													{current}
-													{units.length ? " (precedente)" : ""}
-												</option>
-											)}
-											{units.map((u) => (
-												<option key={u.code} value={u.code}>
-													{u.code} · {u.label}
-												</option>
-											))}
-										</select>
-									) : type === "area" ? (
+									{type === "area" ? (
 										<textarea rows={2} {...input} />
-									) : type === "site" || type === "choice" || type === "kind" ? (
-										<select {...input} aria-label={caption}>
-											<option value="">Seleziona</option>
-											{type === "site" ? (
-												<>
-													{current && !sites.some((site) => site.id === current) && (
-														<option value={current}>{current} (precedente)</option>
-													)}
-													{sites.map((site) => (
-														<option key={site.id} value={site.id}>
-															{site.name}
-														</option>
-													))}
-												</>
-											) : (
-												(type === "kind" ? ["Nazionale", "Internazionale"] : ["Sì", "No"]).map((text) => (
-													<option key={text}>{text}</option>
-												))
-											)}
-										</select>
 									) : (
 										<input
 											{...input}
 											aria-label={caption}
-											type={type === "date" ? "date" : "text"}
+											readOnly={key === "address" && !!watch("recipientAddressId")}
+											type={key === "email" ? "email" : type === "date" ? "date" : "text"}
 											inputMode={type === "decimal" ? "decimal" : undefined}
 										/>
 									)}

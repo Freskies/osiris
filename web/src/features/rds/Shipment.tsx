@@ -2,36 +2,38 @@ import { PracticeLayout } from "../../shared/practice/PracticeLayout";
 import { useColumnFilters } from "../../shared/list/useColumnFilters";
 import { Materials, Packages } from "./ShipmentLists";
 import { Contents } from "./Contents";
-import { useContext, useState, useLayoutEffect } from "react";
+import { useContext, useLayoutEffect, useState } from "react";
 import { useFieldArray, useFormContext } from "react-hook-form";
 import { ArrowLeft, Plus, Trash2 } from "lucide-react";
 import {
 	allocationError,
-	DraftContext,
 	Audit,
 	defaults,
 	display,
+	DraftContext,
 	emptyLine,
 	GroupsForm,
 	product,
-	total,
 	type RecordData,
+	total,
 	type Values,
 } from "./DraftFields";
-import { headerFields, lineFields, boxFields, approverFields } from "./fields";
+import { additionalFields, approverFields, boxFields, lineFields, shipmentFields } from "./fields";
 import type { Site } from "./types";
 import { Accounting } from "./Accounting";
+import { CatalogPicker } from "../../shared/catalog/CatalogPicker";
 import app from "../../App.module.css";
 import s from "./Shipment.module.css";
 
 export function Shipment ({
-									  sites,
-									  allowed,
-									  record,
-									  user,
-									  fresh,
-									  editable,
-									  busy,
+	                          sites,
+	                          allowed,
+	                          record,
+	                          user,
+	                          fresh,
+	                          editable,
+	                          busy,
+	                          onHeaderChange,
 								  }: {
 	sites: Site[];
 	allowed: Site[];
@@ -40,6 +42,7 @@ export function Shipment ({
 	fresh: boolean;
 	editable: boolean;
 	busy: boolean;
+	onHeaderChange: (name: "siteId" | "reason", value: string) => void;
 }) {
 	const {
 		register,
@@ -60,7 +63,8 @@ export function Shipment ({
 	useLayoutEffect(() => {
 		window.scrollTo(0, 0);
 	}, [tab, detail]);
-	const { issue } = useContext(DraftContext);
+	const { catalogs, issue } = useContext(DraftContext);
+	const reasonEntries = [...new Set(catalogs.causes?.map(({ name }) => name))].map((code) => ({ code }));
 	useLayoutEffect(() => {
 		if (!issue) return;
 		const [section, index] = issue.name.split(".");
@@ -142,24 +146,17 @@ export function Shipment ({
 				<fieldset className={s.section} disabled={disabled}>
 					<legend>Pratica</legend>
 					<div className={s.grid}>
-						<label>
-							Sito
-							<select
-								{...register("siteId")}
-								required
-								aria-label="Sito"
-								aria-invalid={issue?.name === "siteId"}
-								aria-describedby={issue?.name === "siteId" ? "draft-error" : undefined}
-								disabled={!fresh}
-							>
-								{fresh && <option value="">Seleziona il sito</option>}
-								{allowed.map((site) => (
-									<option key={site.id} value={site.id}>
-										{site.name}
-									</option>
-								))}
-							</select>
-						</label>
+						<CatalogPicker
+							name="siteId"
+							label="Sito"
+							placeholder="Cerca sito"
+							required
+							disabled={!fresh}
+							invalid={issue?.name === "siteId"}
+							value={data.siteId}
+							entries={allowed.map((site) => ({ code: site.id, label: site.name, keywords: site.code }))}
+							onSelect={(value) => onHeaderChange("siteId", value)}
+						/>
 						<label>
 							Richiedente
 							<input readOnly value={record?.requester || user}/>
@@ -178,13 +175,24 @@ export function Shipment ({
 								aria-describedby={issue?.name === "openingDate" ? "draft-error" : undefined}
 							/>
 						</label>
-						<label className={s.wide}>
-							Causale
-							<input type="text" {...register("reason")} />
-						</label>
+						<div className={s.wide}>
+							<CatalogPicker
+								name="reason"
+								label="Causale"
+								placeholder="Cerca causale"
+								confirmOnBlur={false}
+								required
+								value={data.reason}
+								entries={reasonEntries}
+								disabled={disabled}
+								invalid={issue?.name === "reason"}
+								onSelect={(value) => onHeaderChange("reason", value)}
+							/>
+						</div>
 					</div>
-					<GroupsForm groups={headerFields} sites={sites}/>
+					<GroupsForm groups={shipmentFields} sites={sites}/>
 					<Accounting/>
+					<GroupsForm groups={additionalFields} sites={sites}/>
 				</fieldset>
 			)}
 			{(tab === "lines" || tab === "boxes") && !line && !box && (

@@ -13,14 +13,17 @@ test("open a row, split a material between packages and reopen the saved draft",
 	await expect(page.getByText("Salva bozza")).toBeVisible();
 	await page.getByTitle("Scrivania").click();
 	await page.getByText("Nuova RDS").click();
-	await expect(page.getByRole("combobox", { name: "Sito", exact: true }).locator("option")).toHaveText([
-		"Seleziona il sito",
+	await page.getByLabel("Sito", { exact: true }).click();
+	await expect(page.getByRole("listbox", { name: "Risultati Sito" }).getByRole("option")).toHaveText([
 		"Aquila",
 		"Gorgonzola",
 		"Roma",
 		"Torino",
 	]);
-	await page.getByLabel("Sito", { exact: true }).selectOption("roma");
+	await page.getByLabel("Sito", { exact: true }).fill("oma");
+	await page.getByLabel("Sito", { exact: true }).press("Enter");
+	await page.getByLabel("Causale", { exact: true }).fill("vendita");
+	await page.getByLabel("Causale", { exact: true }).press("Enter");
 	await page.getByLabel("Ordine d’acquisto").fill("PO-505");
 	await click("Aggiungi merce");
 	await page.getByLabel("Codice materiale 1").fill("ABC");
@@ -29,7 +32,8 @@ test("open a row, split a material between packages and reopen the saved draft",
 	await page.getByLabel("Refrigerato").check();
 	await page.getByRole("tab", { name: "Approvazione (0)", exact: true }).click();
 	await click("Aggiungi approvatore");
-	await page.getByLabel("Divisione 1").selectOption("torino");
+	await page.getByLabel("Divisione 1", { exact: true }).fill("orin");
+	await page.getByLabel("Divisione 1", { exact: true }).press("Enter");
 	await page.getByLabel("Ruolo 1").fill("PM");
 	await page.getByRole("tab", { name: "Colli / Imballi (0)", exact: true }).click();
 	await click("Aggiungi collo");
@@ -46,7 +50,7 @@ test("open a row, split a material between packages and reopen the saved draft",
 	await page.keyboard.press("Control+s");
 	await expect(page.getByText(/Versione 1$/)).toBeVisible();
 	await page.reload();
-	await expect(page.getByLabel("Sito", { exact: true })).toHaveValue("roma");
+	await expect(page.getByLabel("Sito", { exact: true })).toHaveValue("Roma");
 	await expect(page.getByLabel("Ordine d’acquisto")).toHaveValue("PO-505");
 	await page.getByRole("tab", { name: "Merce (1)", exact: true }).click();
 	await click("ABC");

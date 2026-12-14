@@ -3,13 +3,14 @@
 [ColumnFilters](ColumnFilters.tsx) gestisce il popup e i controlli. [useColumnFilters](useColumnFilters.ts) conserva le
 condizioni attive per chiave di colonna. La tabella cambia a ogni selezione valida. Un clic esterno, un altro clic
 sull’intestazione o Esc chiude il popup lasciando i filtri attivi.
+Nei filtri data, Invio apre il calendario e Tab passa da Data inizio a Data fine senza fermarsi sull’icona.
 
 ```mermaid
 flowchart LR
-    A[Righe nel perimetro della ricerca] --> B[Tutti i filtri]
-    B --> C[Totale e pagina visibile]
-    A --> D[Filtri tranne quello di Città]
-    D --> E[Città disponibili nel popup]
+	A[Righe nel perimetro della ricerca] --> B[Tutti i filtri]
+	B --> C[Totale e pagina visibile]
+	A --> D[Filtri tranne quello di Città]
+	D --> E[Città disponibili nel popup]
 ```
 
 Una colonna usa l’unione dei valori selezionati. Fra colonne vale l’intersezione. Se il sito scelto è Roma e il

@@ -19,6 +19,7 @@
 		"@refinedev/simple-rest": "^6.0.0",
 		"@tanstack/react-query": "^5.108.4",
 		"big.js": "^7.0.1",
+		"libphonenumber-js": "^1.13.18",
 		"lucide-react": "^1.91.0",
 		"react": "^19.0.0",
 		"react-dom": "^19.0.0",

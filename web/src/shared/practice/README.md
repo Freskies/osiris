@@ -3,20 +3,21 @@
 Una pratica ha un solo modulo, un’intestazione con le azioni consentite, una sezione attiva, un riepilogo e lo stato di
 salvataggio. La pagina mantiene la bozza sopra le sezioni, così cambiare scheda può smontare i campi senza perderne i
 valori. [Practice.module.css](Practice.module.css) gestisce il comportamento dell’intestazione, il riepilogo laterale e
-la resa degli errori.
+la resa degli errori. I campi disabilitati e in sola lettura condividono uno sfondo grigio chiaro. Gli errori hanno
+la precedenza e restano evidenziati in rosso.
 
 ```mermaid
 flowchart TD
-    Page[Pagina della pratica] --> Provider[FormProvider]
-    Provider --> Form[PracticeForm]
-    Form --> H[Titolo, stato, azioni e avvisi]
-    Form --> L[PracticeLayout]
-    L --> Tabs
-    Tabs --> Main[Dati principali]
-    Tabs --> Lines[Lista o dettaglio]
-    L --> S[Riepilogo]
-    L --> F[Stato di salvataggio e azioni rapide]
-    Lines --> ListView
+	Page[Pagina della pratica] --> Provider[FormProvider]
+	Provider --> Form[PracticeForm]
+	Form --> H[Titolo, stato, azioni e avvisi]
+	Form --> L[PracticeLayout]
+	L --> Tabs
+	Tabs --> Main[Dati principali]
+	Tabs --> Lines[Lista o dettaglio]
+	L --> S[Riepilogo]
+	L --> F[Stato di salvataggio e azioni rapide]
+	Lines --> ListView
 ```
 
 ## Responsabilità
@@ -37,25 +38,25 @@ delle due sezioni appartengono alla nuova feature.
 const [section, select] = useState<"main" | "lines">("main");
 const filters = useColumnFilters();
 const tabs = [
-  { id: "main", label: "Dati principali" },
-  { id: "lines", label: "Righe" },
+	{ id: "main", label: "Dati principali" },
+	{ id: "lines", label: "Righe" },
 ] as const;
 
 return (
-  <FormProvider {...methods}>
-    <PracticeForm title={record.number} status={record.status}
-      subtitle="Pratica" backTo="/pratiche" editable={canEdit}
-      busy={methods.formState.isSubmitting} onSave={methods.handleSubmit(save)}
-      alerts={conflictMessage}>
-      <PracticeLayout tabs={tabs} active={section} onChange={select}
-        dirty={methods.formState.isDirty} updatedAt={record.updatedAt}
-        error={issue?.message} summary={<Riepilogo />}>
-        {section === "main"
-          ? <DatiPrincipali />
-          : <Righe filters={filters} />}
-      </PracticeLayout>
-    </PracticeForm>
-  </FormProvider>
+	<FormProvider {...methods}>
+		<PracticeForm title={record.number} status={record.status}
+		              subtitle="Pratica" backTo="/pratiche" editable={canEdit}
+		              busy={methods.formState.isSubmitting} onSave={methods.handleSubmit(save)}
+		              alerts={conflictMessage}>
+			<PracticeLayout tabs={tabs} active={section} onChange={select}
+			                dirty={methods.formState.isDirty} updatedAt={record.updatedAt}
+			                error={issue?.message} summary={<Riepilogo/>}>
+				{section === "main"
+					? <DatiPrincipali/>
+					: <Righe filters={filters}/>}
+			</PracticeLayout>
+		</PracticeForm>
+	</FormProvider>
 );
 ```
 

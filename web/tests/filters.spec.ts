@@ -67,6 +67,15 @@ test("Filtri per valori, numeri e date", async ({ page }) => {
 	await panel.getByLabel("Massimo").fill("4");
 	await expect(rows).toHaveCount(2);
 	await button("Consegna").click();
+	const start = panel.getByLabel("Data inizio");
+	await start.fill("2026-11-15");
+	await start.press("Tab");
+	await expect(panel.getByLabel("Data fine")).toBeFocused();
+	await page.keyboard.press("Shift+Tab");
+	await expect(start).toBeFocused();
+	await page.keyboard.press("ArrowUp");
+	await expect(start).not.toHaveValue("2026-11-15");
+	await start.fill("");
 	await panel.getByLabel("Data fine").fill("2026-12-02");
 	await expect(rows).toHaveCount(1);
 	await expect(rows).toContainText("R02");
@@ -119,7 +128,8 @@ test("Filtri per valori, numeri e date", async ({ page }) => {
 	expect(await geometry()).toEqual(catalogGeometry);
 	await page.setViewportSize({ width: 1400, height: 900 });
 	await page.goto(base + "/rds/nuova");
-	await page.getByLabel("Sito", { exact: true }).selectOption("A");
+	await page.getByLabel("Sito", { exact: true }).fill("A");
+	await page.getByLabel("Sito", { exact: true }).press("Enter");
 	for (const i of [1, 2]) {
 		await button("Aggiungi merce").click();
 		await page.getByLabel("Codice materiale " + i).fill("DEMO" + i);

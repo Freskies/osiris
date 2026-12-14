@@ -15,7 +15,7 @@
 }
 
 .editor :is(input, select, textarea):is(:disabled, [readonly]) {
-	background: #e2e5ea;
+	background: #edf0f4;
 	border-color: #c4cad2;
 	color: #414b58;
 	opacity: 1;

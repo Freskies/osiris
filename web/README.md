@@ -25,18 +25,18 @@ digests. React tracks interaction state and unsaved edits. UI labels and operato
 ## Sessions and user tokens
 
 - Keep the existing opaque token in the `HttpOnly`, `SameSite=Lax` session cookie, with `Secure` in production. Go
-	stores the digest in PostgreSQL. Start with the existing eight-hour lifetime. Keep frontend and API on the same origin
-	and verify cross-origin protection for mutations, including uploads.
+  stores the digest in PostgreSQL. Start with the existing eight-hour lifetime. Keep frontend and API on the same origin
+  and verify cross-origin protection for mutations, including uploads.
 - Implement Refine's `authProvider` over `POST`, `GET` and `DELETE /api/session`. Extend the session response with
-	identity, expiry, authorized scopes and a permission revision. Send operators to `Scrivania` after login and check
-	both session and access on direct URLs.
+  identity, expiry, authorized scopes and a permission revision. Send operators to `Scrivania` after login and check
+  both session and access on direct URLs.
 - On `401`, suspend protected requests and prompt for login. On `403`, keep the session, refresh permissions and update
-	the affected view. Revoke sessions when an account is disabled and evaluate current permissions on subsequent requests
-	after role or scope changes.
+  the affected view. Revoke sessions when an account is disabled and evaluate current permissions on subsequent requests
+  after role or scope changes.
 - On logout or account change, cancel protected requests, close live connections, clear the protected cache and discard
-	user-specific drafts. Synchronize logout across tabs. Keep credentials and session tokens out of browser storage.
+  user-specific drafts. Synchronize logout across tabs. Keep credentials and session tokens out of browser storage.
 - If a session expires during editing, lock the editor. Restore its in-memory draft only after the same user signs in
-	and Go confirms access to the record. After a reload, recover the last saved server draft from its URL.
+  and Go confirms access to the record. After a reload, recover the last saved server draft from its URL.
 
 ## Permissions and visibility
 
@@ -96,21 +96,21 @@ and records the resulting movement, so later catalog changes preserve the histor
 ## Remote state, drafts and concurrent writes
 
 - Keep remote lists, details, catalogs and work queues in the Refine cache. Include filters and relevant scope in query
-	keys. Store list filters, sort and page in the URL. When permission revisions change, cancel affected requests, remove
-	data for lost scopes and refetch authorized views.
+  keys. Store list filters, sort and page in the URL. When permission revisions change, cancel affected requests, remove
+  data for lost scopes and refetch authorized views.
 - Invalidate related queries after successful writes. An RDS signature refreshes the record, `Approvazioni` and
-	`Scrivania`. CMR confirmation also refreshes site inventory. Display completed workflow actions and stock movements
-	after server confirmation.
+  `Scrivania`. CMR confirmation also refreshes site inventory. Display completed workflow actions and stock movements
+  after server confirmation.
 - Start with refetch on window focus and polling every 30–60 seconds as a starting point for active work queues. Measure
-	handoff latency. If operators need faster updates, introduce scoped server-sent events emitted after commit. Use
-	events to invalidate affected queries and refetch active views after reconnecting.
+  handoff latency. If operators need faster updates, introduce scoped server-sent events emitted after commit. Use
+  events to invalidate affected queries and refetch active views after reconnecting.
 - Initialize the editor from the server record and keep its editable copy in React Hook Form. A remote update can
-	refresh a clean editor. On a dirty editor, show that the server changed and preserve the operator's edits.
+  refresh a clean editor. On a dirty editor, show that the server changed and preserve the operator's edits.
 - Send a record version with each save. Go checks the version during the write and returns `409 Conflict` for concurrent
-	changes. Keep the draft and let the operator compare it with the latest version before retrying.
+  changes. Keep the draft and let the operator compare it with the latest version before retrying.
 - For CMR and DDC confirmations and IM and EX registry movements, verify status and quantities inside the transaction
-	that records the movement. Check available stock or outstanding balances where applicable. A repeated confirmation
-	must produce a single movement.
+  that records the movement. Check available stock or outstanding balances where applicable. A repeated confirmation
+  must produce a single movement.
 
 ## Operator interface
 

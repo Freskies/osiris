@@ -5,11 +5,10 @@ import { useEffect, useRef, useState } from "react";
 import {
 	Bot,
 	Boxes,
-	ChevronDown,
 	ClipboardCheck,
 	FileInput,
 	FileOutput,
-	Files,
+	FileText,
 	History,
 	LayoutDashboard,
 	LogOut,
@@ -23,6 +22,7 @@ import {
 	type LucideIcon
 } from "lucide-react";
 import { dataProvider } from "./dataProvider";
+import { dateKeyDown } from "./shared/dateKeyDown";
 import { authProvider, type Identity, Login, Logo } from "./features/auth/Session";
 import { UserManagement } from "./features/users/UserManagement";
 import { Desk } from "./features/desk/Desk";
@@ -39,13 +39,9 @@ function Pending ({ icon: Icon, label }: { icon: LucideIcon; label: string }) {
 }
 
 function Group ({ title, children }: { title: string; children: React.ReactNode }) {
-	const [open, toggle] = useState(true);
-	const id = "nav-" + title.split(" ")[0];
 	return <>
-		<button className={styles.group} aria-controls={id} aria-expanded={open} onClick={() => toggle(!open)}>
-			{title}<ChevronDown/>
-		</button>
-		<div id={id} hidden={!open}>{children}</div>
+		<h2 className={styles.group}>{title}</h2>
+		{children}
 	</>;
 }
 
@@ -56,7 +52,7 @@ function Workspace ({ user, logout, locked }: { user: Identity; logout: () => vo
 	const { query } = useCustom<Directory>({
 		url: "/api/rds",
 		method: "get",
-		queryOptions: { retry: false, enabled: !locked },
+		queryOptions: { queryKey: ["rds", "directory", user.username], retry: false, enabled: !locked },
 	});
 	const directory = query.data?.data;
 	const hasSites = !!directory?.sites.length;
@@ -71,9 +67,9 @@ function Workspace ({ user, logout, locked }: { user: Identity; logout: () => vo
 					</button>
 				</div>
 				<button className={styles.mobileMenu} aria-label="Menu" aria-controls="primary" aria-expanded={open}
-						  onClick={() => showMenu(!open)}><Menu/></button>
+				        onClick={() => showMenu(!open)}><Menu/></button>
 				<nav id="primary" aria-label="Principale"
-					  onClick={e => { if ((e.target as Element).closest("a")) showMenu(false); }}>
+				     onClick={e => { if ((e.target as Element).closest("a")) showMenu(false); }}>
 					<NavLink to="/" title="Scrivania">
 						<LayoutDashboard/>
 						<span>Scrivania</span>
@@ -83,8 +79,8 @@ function Workspace ({ user, logout, locked }: { user: Identity; logout: () => vo
 					<Group title="RDS">
 						<Pending icon={ClipboardCheck} label="Approvazioni"/>
 						{hasSites ? <NavLink to="/rds" title="Richieste di Spedizione">
-							<Files/><span>Richieste di Spedizione</span>
-						</NavLink> : <Pending icon={Files} label="Richieste di Spedizione"/>}
+							<FileText/><span>Richieste di Spedizione</span>
+						</NavLink> : <Pending icon={FileText} label="Richieste di Spedizione"/>}
 					</Group>
 					<Group title="Ufficio Ricezione & Spedizione">
 						<Pending icon={PackageOpen} label="Entrata Merce"/>
@@ -117,7 +113,7 @@ function Workspace ({ user, logout, locked }: { user: Identity; logout: () => vo
 			<main className={styles.main}>
 				<Routes>
 					<Route path="/admin/tabelle"
-							 element={user.isAdmin ? <Tables/> : <p role="alert">Accesso non consentito.</p>}/>
+					       element={user.isAdmin ? <Tables/> : <p role="alert">Accesso non consentito.</p>}/>
 					<Route
 						path="/admin"
 						element={
@@ -136,17 +132,12 @@ function Workspace ({ user, logout, locked }: { user: Identity; logout: () => vo
 							key={path}
 							path={path}
 							element={
-								!directory ? (
-									query.isError ? (
-										<button onClick={() => void query.refetch()}>Caricamento non riuscito. Riprova</button>
-									) : (
-										<p>Caricamento…</p>
-									)
-								) : path !== "/" && !hasSites ? (
+								directory ? path !== "/" && !hasSites ? (
 									<p role="alert">Nessun sito autorizzato.</p>
 								) : path === "/rds/:id" ? (
 									<Editor
 										key={pathname}
+										catalogs={directory.catalogs ?? {}}
 										units={directory.units ?? []}
 										sites={directory.sites}
 										user={user.username}
@@ -155,6 +146,12 @@ function Workspace ({ user, logout, locked }: { user: Identity; logout: () => vo
 									/>
 								) : (
 									<Desk directory={directory} user={user.username} list={path === "/rds"}/>
+								) : (
+									query.isError ? (
+										<button onClick={() => void query.refetch()}>Caricamento non riuscito. Riprova</button>
+									) : (
+										<p>Caricamento…</p>
+									)
 								)
 							}
 						/>
@@ -269,7 +266,7 @@ function Access () {
 				/>
 			)}
 			{user && (
-				<div hidden={locked}>
+				<div hidden={locked} onKeyDownCapture={dateKeyDown}>
 					<Refine
 						key={user.username}
 						authProvider={authProvider}

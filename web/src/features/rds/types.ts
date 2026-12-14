@@ -20,4 +20,15 @@ export type Row = {
 	version: number;
 };
 export type Unit = { code: string; label: string };
-export type Directory = { units?: Unit[] | null; sites: Site[]; items: Row[] };
+type Option = { code: string; name: string };
+export type Catalogs = {
+	causes?: Option[];
+	kinds?: Option[];
+	porto?: Option[];
+	choices?: Option[];
+	incoterms?: Option[];
+	currencies?: Option[];
+	countries?: (Option & { alias?: string })[];
+	phones?: (Option & { prefix: string; alias?: string })[];
+};
+export type Directory = { catalogs?: Catalogs | null; units?: Unit[] | null; sites: Site[]; items: Row[] };

@@ -5,17 +5,17 @@ dell’applicazione. In `shared` vivono le interazioni che devono restare uguali
 
 ```mermaid
 flowchart TD
-    App --> Desk[Scrivania e richieste]
-    App --> Admin[Utenti e tabelle]
-    App --> RDS[Editor RDS]
-    Desk --> ListView
-    Admin --> ListView
-    Admin --> Tabs
-    RDS --> PracticeForm --> PracticeLayout
-    PracticeLayout --> Tabs
-    PracticeLayout --> Sections[Sezioni della pratica]
-    Sections --> ListView
-    ListView --> Filters[Filtri per colonna]
+	App --> Desk[Scrivania e richieste]
+	App --> Admin[Utenti e tabelle]
+	App --> RDS[Editor RDS]
+	Desk --> ListView
+	Admin --> ListView
+	Admin --> Tabs
+	RDS --> PracticeForm --> PracticeLayout
+	PracticeLayout --> Tabs
+	PracticeLayout --> Sections[Sezioni della pratica]
+	Sections --> ListView
+	ListView --> Filters[Filtri per colonna]
 ```
 
 ## Da dove partire
@@ -34,6 +34,17 @@ visibilità, permessi, versioni e transizioni consentite.
 
 La pagina possiede i dati di dominio. I componenti condivisi ricevono valori, azioni e contenuto React. Una regola, come
 il divieto di eliminare merce già assegnata, resta nella cartella della pratica che conosce quella regola.
+
+## Navigazione da tastiera
+
+Ogni schermata deve essere facile da usare senza mouse. Mantieni il focus visibile e ordina i controlli secondo il
+flusso di lavoro. Prevedi scorciatoie per gli spostamenti frequenti tra campi, sezioni e schermate, senza interferire
+con la digitazione. Collega ogni comando alla stessa azione del pulsante corrispondente.
+
+Usa `input type="date"` per le date. [dateKeyDown](shared/dateKeyDown.ts) gestisce i tasti in tutta l’area di lavoro,
+compresi i filtri. Le frecce orizzontali cambiano segmento. Invio apre il calendario. Tab e Maiusc+Tab passano al
+controllo successivo o precedente seguendo l’ordine del browser e saltando l’icona del calendario.
+Quando si torna su una data con Maiusc+Tab, il focus deve entrare direttamente in un segmento modificabile.
 
 ## Verifiche
 

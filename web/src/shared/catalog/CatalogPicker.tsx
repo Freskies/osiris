@@ -1,17 +1,23 @@
 import { useId, useMemo, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
-import s from "./Shipment.module.css";
+import s from "./CatalogPicker.module.css";
 
-export type Entry = { code: string; description: string | null };
+export type Entry = { code: string; description?: string | null; label?: string; keywords?: string };
 type Props = {
 	name: string;
 	label: string;
 	value: string;
-	description: string;
+	description?: string;
+	hideLabel?: boolean;
+	clearable?: boolean;
+	confirmOnBlur?: boolean;
 	entries: Entry[];
 	allowText?: boolean;
-	disabled: boolean;
-	invalid: boolean;
+	placeholder?: string;
+	fallbackLabel?: string;
+	required?: boolean;
+	disabled?: boolean;
+	invalid?: boolean;
 	onSelect: (code: string) => void;
 };
 
@@ -19,16 +25,11 @@ const normalize = (text: string) => text.toLowerCase().normalize("NFD").replace(
 const batch = 60;
 
 export function CatalogPicker ({
-											 name,
-											 label,
-											 value,
-											 description,
-											 entries,
-											 allowText,
-											 disabled,
-											 invalid,
-											 onSelect,
-										 }: Props) {
+	                               name, label, value, description, entries, hideLabel, clearable = true,
+	                               confirmOnBlur = true, allowText, fallbackLabel,
+	                               placeholder = "Cerca codice o descrizione", required, disabled,
+	                               invalid, onSelect,
+                               }: Props) {
 	const id = useId();
 	const list = useRef<HTMLDivElement>(null);
 	const [open, setOpen] = useState(false);
@@ -40,12 +41,14 @@ export function CatalogPicker ({
 		() =>
 			entries.map((item) => ({
 				...item,
-				text: normalize(item.code + " " + (item.description ?? "")),
+				text: normalize([item.code, item.label, item.description, item.keywords].join(" ")),
 			})),
 		[entries],
 	);
-	const caption = description || catalog.find((item) => item.code === value)?.description;
-	const display = value && caption ? value + " · " + caption : value;
+	const selected = catalog.find((item) => item.code === value);
+	const caption = description || selected?.description;
+	const fallback = value && !selected && fallbackLabel ? fallbackLabel : value;
+	const display = selected?.label ?? (value && caption ? value + " · " + caption : fallback);
 	const term = normalize(search?.trim() ?? "");
 	const matches = useMemo(() => {
 		if (!term) {
@@ -75,25 +78,31 @@ export function CatalogPicker ({
 	}
 
 	function finish () {
+		if (!confirmOnBlur) {
+			close(clearable && search === "" ? "" : undefined);
+			return;
+		}
 		// Never submit a description or an incomplete filter as a code.
 		if (active >= 0) close(matches[active]?.code);
 		else if (allowText) close();
-		else if (search === "") close("");
+		else if (clearable && search === "") close("");
 		else if (term && (matches.length === 1 || normalize(matches[0]?.code ?? "") === term))
 			close(matches[0].code);
 		else close();
 	}
 
 	return (
-		<div className={s.party}>
-			<label htmlFor={id}>{label}</label>
+		<div className={hideLabel ? s.party + " " + s.compact : s.party}>
+			{!hideLabel && <label htmlFor={id}>{label}</label>}
 			<div className={s.catalogInput}>
 				<input
 					id={id}
 					name={name}
 					role="combobox"
+					aria-label={hideLabel ? label : undefined}
 					autoComplete="off"
-					placeholder="Cerca codice o descrizione"
+					placeholder={placeholder}
+					required={required}
 					disabled={disabled}
 					value={search ?? display}
 					title={search === undefined ? display : undefined}
@@ -123,7 +132,10 @@ export function CatalogPicker ({
 					onKeyDown={(event) => {
 						if (event.nativeEvent.isComposing) return;
 						if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") finish();
-						if (event.key === "Escape") close();
+						if (event.key === "Escape" && open) {
+							event.preventDefault();
+							close();
+						}
 						if (event.key === "Enter" && open) {
 							event.preventDefault();
 							if (active < 0 && !term) finish();
@@ -147,6 +159,7 @@ export function CatalogPicker ({
 			{open && (
 				<div
 					ref={list}
+					tabIndex={-1}
 					className={s.choices}
 					data-above={above}
 					onScroll={({ currentTarget: el }) => {
@@ -164,7 +177,7 @@ export function CatalogPicker ({
 								onMouseDown={(event) => event.preventDefault()}
 								onClick={() => close(item.code)}
 							>
-								<strong>{item.code}</strong>
+								<strong>{item.label ?? item.code}</strong>
 								{item.description && " · " + item.description}
 							</div>
 						))}

@@ -46,7 +46,23 @@ func (a auth) tableRequest(w http.ResponseWriter, r *http.Request, selections ma
 		source = "SELECT code,name FROM countries"
 	case "parties":
 		source = `SELECT code,name,name2,category,tax_code,vat_number,eori,street,street2,street_number,city,postal_code,province,country_code,phone,other_phone,email,pec,website,obsolete_on FROM parties`
-	case "causes", "locations", "notes", "packaging", "carriers", "intrastat":
+	case "units":
+		source = "SELECT code,label AS name FROM material_units"
+	case "phones":
+		source = "SELECT code,name,prefix FROM phone_regions"
+	case "programs", "cost_centers":
+		source = "SELECT code,description AS name,coalesce(closed,false) AS closed FROM " + kind
+	case "projects":
+		source = `SELECT p.code,p.description AS name,g.code AS program,coalesce(p.closed,false) AS closed
+			FROM projects p LEFT JOIN programs g ON g.id=p.program_id`
+	case "pairs":
+		source = `SELECT c.id::text AS code,p.code AS project,c.cig,c.cup
+			FROM project_cig_cup c JOIN projects p ON p.id=c.project_id`
+	case "addresses":
+		source = `SELECT a.id AS code,p.code AS party,a.name,a.name2,a.attention,a.street,a.street_number,
+			a.street2,a.city,a.postal_code,a.province,a.country_code,a.phone
+			FROM party_addresses a JOIN parties p ON p.id=a.party_id`
+	case "incoterms", "currencies", "kinds", "porto", "choices", "causes", "locations", "notes", "packaging", "carriers", "intrastat":
 		if kind == "intrastat" && direction != "Export" && direction != "Import" {
 			http.Error(w, "Invalid direction", 400)
 			return
@@ -113,6 +129,8 @@ func (a auth) tableRequest(w http.ResponseWriter, r *http.Request, selections ma
 		return
 	}
 	var row struct {
+		Program, Project, Cig, Cup, Party, Attention, Prefix                               string
+		Closed                                                                             bool
 		Code, Name, Registry                                                               string
 		Default                                                                            bool `json:"is_default"`
 		Name2, Category, Eori, Street, Street2, City, Province, Phone, Email, Pec, Website string
@@ -129,11 +147,12 @@ func (a auth) tableRequest(w http.ResponseWriter, r *http.Request, selections ma
 	}
 	row.Code = strings.TrimSpace(row.Code)
 	row.Name = strings.TrimSpace(row.Name)
-	if row.Code == "" || row.Name == "" {
+	create := r.Method == "POST"
+	generated := kind == "pairs" || kind == "addresses"
+	if (row.Code == "" && !(generated && create)) || (row.Name == "" && kind != "pairs" && kind != "addresses") {
 		http.Error(w, "Missing code or name", 400)
 		return
 	}
-	create := r.Method == "POST"
 	var stmt string
 	switch kind {
 	case "sites":
@@ -143,6 +162,59 @@ func (a auth) tableRequest(w http.ResponseWriter, r *http.Request, selections ma
 		}
 		stmt = `UPDATE rds_sites SET name=$3 WHERE id=$2 AND EXISTS(SELECT FROM rds_draft_access WHERE site_id=$2 AND username=$1 AND can_edit)`
 		args = append(args, row.Code, row.Name)
+	case "units":
+		args = []any{row.Code, row.Name}
+		stmt = "UPDATE material_units SET label=$2 WHERE code=$1"
+		if create {
+			stmt = "INSERT INTO material_units(code,label,position) SELECT $1,$2,coalesce(max(position),0)+1 FROM material_units"
+		}
+	case "phones":
+		args = []any{row.Code, row.Name, strings.TrimSpace(row.Prefix)}
+		stmt = "UPDATE phone_regions SET name=$2,prefix=$3 WHERE code=$1"
+		if create {
+			stmt = "INSERT INTO phone_regions(code,name,prefix,initial_country) VALUES($1,$2,$3,$2)"
+		}
+	case "programs", "cost_centers":
+		args = []any{row.Code, row.Name, row.Closed}
+		stmt = "UPDATE " + kind + " SET description=$2,closed=$3 WHERE code=$1"
+		if create {
+			stmt = "INSERT INTO cost_centers(code,description,closed) VALUES($1,$2,$3)"
+			if kind == "programs" {
+				stmt = "INSERT INTO programs(id,code,description,closed) VALUES(gen_random_uuid()::text,$1,$2,$3)"
+			}
+		}
+	case "projects":
+		args = []any{row.Code, row.Name, row.Closed, strings.TrimSpace(row.Program)}
+		stmt = `UPDATE projects SET description=$2,closed=$3,program_id=(SELECT id FROM programs WHERE code=$4)
+			WHERE code=$1 AND ($4='' OR EXISTS(SELECT FROM programs WHERE code=$4))`
+		if create {
+			stmt = `INSERT INTO projects(id,code,description,closed,program_id)
+				SELECT gen_random_uuid()::text,$1,$2,$3,(SELECT id FROM programs WHERE code=$4)
+				WHERE $4='' OR EXISTS(SELECT FROM programs WHERE code=$4)`
+		}
+	case "pairs":
+		args = []any{strings.TrimSpace(row.Project), strings.TrimSpace(row.Cig), strings.TrimSpace(row.Cup)}
+		stmt = `INSERT INTO project_cig_cup(project_id,cig,cup)
+			SELECT id,nullif($2,''),nullif($3,'') FROM projects WHERE code=$1`
+		if !create {
+			args = append(args, row.Code)
+			stmt = `UPDATE project_cig_cup c SET project_id=p.id,cig=nullif($2,''),cup=nullif($3,'')
+				FROM projects p WHERE p.code=$1 AND c.id=$4::bigint`
+		}
+	case "addresses":
+		args = []any{strings.TrimSpace(row.Party), row.Name, row.Name2, row.Attention, row.Street, row.StreetNumber,
+			row.Street2, row.City, row.PostalCode, row.Province, row.CountryCode, row.Phone}
+		const columns = "party_id,name,name2,attention,street,street_number,street2,city,postal_code,province,country_code,phone"
+		const values = `p.id,nullif($2,''),nullif($3,''),nullif($4,''),nullif($5,''),nullif($6,''),
+			nullif($7,''),nullif($8,''),nullif($9,''),nullif($10,''),nullif($11,''),nullif($12,'')`
+		stmt = "INSERT INTO party_addresses(id," + columns + ") SELECT gen_random_uuid()::text," + values + " FROM parties p WHERE p.code=$1"
+		if !create {
+			args = append(args, row.Code)
+			stmt = "UPDATE party_addresses a SET (" + columns + ")=(" + values + `),
+				locality_alias_id=CASE WHEN (a.city,a.postal_code,a.province,a.country_code) IS NOT DISTINCT FROM
+				(nullif($8,''),nullif($9,''),nullif($10,''),nullif($11,'')) THEN a.locality_alias_id END
+				FROM parties p WHERE p.code=$1 AND a.id=$13`
+		}
 	case "countries":
 		stmt = "UPDATE countries SET name=$2 WHERE code=$1"
 		if create {
@@ -177,7 +249,7 @@ func (a auth) tableRequest(w http.ResponseWriter, r *http.Request, selections ma
 			case "23505":
 				http.Error(w, "Duplicate", 409)
 				return
-			case "23514", "23503", "22007", "22008":
+			case "23514", "23503", "22007", "22008", "22P02":
 				http.Error(w, "Invalid values", 400)
 				return
 			}
@@ -186,6 +258,10 @@ func (a auth) tableRequest(w http.ResponseWriter, r *http.Request, selections ma
 		return
 	}
 	if n, _ := result.RowsAffected(); n == 0 {
+		if kind == "addresses" || kind == "pairs" || kind == "projects" {
+			http.Error(w, "Invalid reference", 400)
+			return
+		}
 		http.NotFound(w, r)
 		return
 	}

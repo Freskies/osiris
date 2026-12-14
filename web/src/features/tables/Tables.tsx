@@ -1,8 +1,11 @@
+import { CatalogPicker } from "../../shared/catalog/CatalogPicker";
 import { ListView, type Column } from "../../shared/list/ListView";
 import { useColumnFilters } from "../../shared/list/useColumnFilters";
 import { Tabs } from "../../shared/tabs/Tabs";
+import { useQueryClient } from "@tanstack/react-query";
+import { getCountryCallingCode, isSupportedCountry, type CountryCode } from "libphonenumber-js/max";
 import { useCustom } from "@refinedev/core";
-import { useEffect, useRef, useState } from "react";
+import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import {
 	ArrowRightLeft,
@@ -14,7 +17,16 @@ import {
 	History as HistoryIcon,
 	ListChecks,
 	MapPin,
-	Package,
+	BriefcaseBusiness,
+	Calculator,
+	ClipboardList,
+	Coins,
+	Handshake,
+	Link2,
+	Phone,
+	Ruler,
+	Ship,
+	ToggleLeft,
 	Plus,
 	Search,
 	ShieldCheck,
@@ -25,21 +37,28 @@ import {
 import { dataProvider } from "../../dataProvider";
 import app from "../../App.module.css";
 import s from "./Tables.module.css";
-import * as React from "react";
 
-const defaultCatalog = ["intrastat", "Tipologie Intrastat", "Nuova tipologia", ArrowRightLeft] as const;
+const intrastat = ["intrastat", "Tipologie Intrastat", "Nuova tipologia", ArrowRightLeft] as const;
+const defaultCatalog = ["parties", "Nominativi", "Nuovo nominativo", BookUser] as const;
 const catalogs = [
-	["parties", "Nominativi", "Nuovo nominativo", BookUser],
-	["notes", "Note Export Controlled", "Nuova nota", ShieldCheck],
+	["cost_centers", "Centri di costo", "Nuovo centro di costo", Calculator],
+	["pairs", "CIG e CUP", "Nuovo collegamento", Link2],
+	["projects", "Commesse", "Nuova commessa", BriefcaseBusiness],
+	["incoterms", "Incoterms", "Nuovo Incoterm", Handshake],
+	defaultCatalog,
 	["countries", "Paesi", "Nuovo paese", Globe],
+	["porto", "Porto", "Nuovo porto", Ship],
+	["phones", "Prefissi telefonici", "Nuovo prefisso", Phone],
+	["programs", "Programmi", "Nuovo programma", ClipboardList],
+	["choices", "Risposte Sì/No", "Nuova risposta", ToggleLeft],
+	["addresses", "Sedi destinatari", "Nuova sede", MapPin],
 	["sites", "Siti", "", Warehouse],
 	["causes", "Tipi causali", "Nuova causale", ListChecks],
-	["packaging", "Tipi di imballo", "Nuovo imballo", Package],
-	defaultCatalog,
-	["locations", "Ubicazioni", "Nuova ubicazione", MapPin],
-	["carriers", "Vettori", "Nuovo vettore", Truck],
+	["kinds", "Tipologie spedizione", "Nuova tipologia spedizione", Truck],
+	["units", "Unità di misura", "Nuova unità di misura", Ruler],
+	["currencies", "Valute", "Nuova valuta", Coins],
 ] as const;
-type Catalog = (typeof catalogs)[number];
+type Catalog = (typeof catalogs)[number] | typeof intrastat;
 const partyFields = {
 	name2: "Ragione sociale 2",
 	category: "Categoria",
@@ -60,6 +79,21 @@ const partyFields = {
 	website: "Sito web",
 	obsolete_on: "Obsoleto dal",
 };
+const addressFields = {
+	party: "Codice nominativo",
+	name: "Sede",
+	name2: "Sede 2",
+	attention: "Referente",
+	street: "Indirizzo",
+	street_number: "Civico",
+	street2: "Indirizzo 2",
+	city: "Città",
+	postal_code: "CAP",
+	province: "Provincia",
+	country_code: "Codice paese",
+	phone: "Telefono",
+};
+const pairFields = { project: "Codice commessa", cig: "CIG", cup: "CUP" };
 type Row = Record<string, string | boolean | null>;
 type Page = { items: Row[]; total: number; counts: Record<string, number> | null };
 
@@ -81,60 +115,82 @@ function download (rows: Row[], columns: Record<string, string>, name: string) {
 export function Tables () {
 	const [params, setParams] = useSearchParams();
 	const [filter, setFilter] = useState("");
-	const catalog = catalogs.find(([key]) => key === params.get("tabella")) ?? defaultCatalog;
+	const selected = params.get("tabella");
+	const catalog = selected === intrastat[0] ? intrastat : catalogs.find(([key]) => key === selected) ?? defaultCatalog;
+	const createLabel = catalog[2];
+	const create = useRef<() => void>(null);
+	const visible = catalogs.filter(([, title]) => title.toLowerCase().includes(filter.trim().toLowerCase()));
 	return (
-		<CatalogView
-			key={catalog[0]}
-			catalog={catalog}
-			menu={
+		<>
+			<header>
+				<div>
+					<div className={s.heading}>
+						<h1>Tabelle</h1>
+						<span>
+							<ShieldCheck/>
+							Modifica Admin
+						</span>
+					</div>
+					<p className={app.subtitle}>Amministrazione · Dati di riferimento</p>
+				</div>
+				{createLabel && (
+					<button className={app.primary} onClick={() => create.current?.()}>
+						<Plus/>
+						{createLabel}
+					</button>
+				)}
+			</header>
+			<div className={s.layout}>
 				<section className={s.menu}>
-					<h2>Tabelle di base</h2>
-					<select
-						aria-label="Tabella di base"
-						value={catalog[0]}
-						onChange={(e) => setParams({ tabella: e.target.value })}
-					>
-						{catalogs.map(([key, title]) => (
-							<option key={key} value={key}>
-								{title}
-							</option>
-						))}
-					</select>
-					<label>
-						<Search/>
-						<input
-							type="search"
-							aria-label="Cerca tabella"
-							placeholder="Cerca tabella…"
-							value={filter}
-							onChange={(e) => setFilter(e.target.value)}
+					<div className={s.mobileMenu}>
+						<CatalogPicker
+							name="tabella"
+							label="Tabella di base"
+							placeholder="Cerca tabella"
+							hideLabel
+							clearable={false}
+							value={catalog[0]}
+							fallbackLabel={catalog[1]}
+							entries={catalogs.map(([code, label]) => ({ code, label }))}
+							onSelect={(tabella) => setParams({ tabella })}
 						/>
-					</label>
-					{catalogs
-						.filter(([, title]) => title.toLowerCase().includes(filter.trim().toLowerCase()))
-						.map(([key, title, , Icon]) => (
-							<button key={key} aria-pressed={catalog[0] === key} onClick={() => setParams({ tabella: key })}>
-								<Icon/>
-								{title}
-								<ChevronRight/>
-							</button>
-						))}
-					{!catalogs.some(([, title]) => title.toLowerCase().includes(filter.trim().toLowerCase())) && (
-						<p>Nessuna tabella trovata.</p>
-					)}
+					</div>
+					<div className={s.desktopMenu}>
+						<h2>Tabelle di base</h2>
+						<label>
+							<Search/>
+							<input
+								type="search"
+								aria-label="Cerca tabella"
+								placeholder="Cerca tabella…"
+								value={filter}
+								onChange={(e) => setFilter(e.target.value)}
+							/>
+						</label>
+						<div className={s.menuScroll} role="group" aria-label="Elenco tabelle">
+							{visible.map(([key, title, , Icon]) => (
+								<button key={key} aria-pressed={catalog[0] === key} onClick={() => setParams({ tabella: key })}>
+									<Icon/>
+									{title}
+									<ChevronRight/>
+								</button>
+							))}
+							{!visible.length && <p>Nessuna tabella trovata.</p>}
+						</div>
+					</div>
 				</section>
-			}
-		/>
+				<CatalogView key={catalog[0]} catalog={catalog} create={create}/>
+			</div>
+		</>
 	);
 }
 
-function CatalogView ({
-								 catalog: [kind, title, createLabel],
-								 menu,
-							 }: {
+function CatalogView ({ catalog: [kind, title, createLabel], create }: {
 	catalog: Catalog;
-	menu: React.ReactNode;
+	create: Ref<() => void>;
 }) {
+	const client = useQueryClient();
+	const accounting = kind === "projects" || kind === "programs" || kind === "cost_centers";
 	const intra = kind === "intrastat";
 	const parties = kind === "parties";
 	const [direction, switchTo] = useState(intra ? "Export" : "");
@@ -142,6 +198,7 @@ function CatalogView ({
 	const filters = useColumnFilters();
 	const [q, search] = useState("");
 	const [editing, edit] = useState<Row>();
+	useImperativeHandle(create, () => () => edit({}), []);
 	const [exporting, setExporting] = useState(false);
 	const [error, fail] = useState("");
 	const base = "/api/tables/" + kind;
@@ -171,14 +228,32 @@ function CatalogView ({
 		return { key, label, width, value: (row) => row[key] };
 	}
 
-	const fields = [
-		field("code", "Codice", parties || (!intra && kind !== "sites") ? 120 : 110),
-		field(
-			"name",
-			parties ? "Ragione sociale" : "Descrizione",
-			parties || intra ? 230 : kind === "sites" ? 220 : 270,
-		),
-	];
+	function columnsForCatalog () {
+		if (kind === "pairs") return Object.entries(pairFields).map(([key, label]) => field(key, label, 185));
+		if (kind === "addresses") return [
+			field("party", "Nominativo", 145),
+			field("name", "Sede", 210),
+			field("city", "Città", 160),
+			field("street", "Indirizzo", 220),
+		];
+		return [
+			field("code", "Codice", parties || (!intra && kind !== "sites") ? 120 : 110),
+			field(
+				"name",
+				parties ? "Ragione sociale" : "Descrizione",
+				parties || intra ? 230 : kind === "sites" ? 220 : 270,
+			),
+		];
+	}
+
+	const fields = columnsForCatalog();
+	if (kind === "phones") fields.push(field("prefix", "Prefisso", 115));
+	if (kind === "projects") fields.push(field("program", "Programma", 150));
+	if (accounting) fields.push({
+		...field("closed", "Chiuso", 105),
+		optionLabel: (value) => value === "true" ? "Sì" : "No",
+		render: (row) => row.closed ? "Sì" : "No",
+	});
 	if (intra)
 		fields.push(
 			{
@@ -210,7 +285,8 @@ function CatalogView ({
 				if (!page.data.items.length) break;
 				rows.push(...page.data.items);
 			}
-			download(rows, parties ? { ...columns, ...partyFields } : columns, title + " " + direction);
+			const details = parties ? partyFields : kind === "addresses" ? addressFields : {};
+			download(rows, { ...columns, ...details }, title + " " + direction);
 		} catch {
 			fail("Esportazione non riuscita.");
 		} finally {
@@ -280,82 +356,63 @@ function CatalogView ({
 	);
 	return (
 		<>
-			<header>
-				<div>
-					<div className={s.heading}>
-						<h1>Tabelle</h1>
-						<span>
-							<ShieldCheck/>
-							Modifica Admin
-						</span>
-					</div>
-					<p className={app.subtitle}>Amministrazione · Dati di riferimento</p>
-				</div>
-				{createLabel && (
-					<button className={app.primary} onClick={() => edit({})}>
-						<Plus/>
-						{createLabel}
+			<section className={s.content}>
+				<div className={s.toolbar}>
+					<h2>{title}</h2>
+					{data && <b>{intra ? (data.counts?.Export ?? 0) + (data.counts?.Import ?? 0) : data.total}</b>}
+					<button
+						className={app.outline}
+						disabled={!data?.total || exporting || query.isPlaceholderData}
+						onClick={exportRows}
+					>
+						<Download/>
+						{exporting ? "Esportazione…" : "Esporta"}
 					</button>
-				)}
-			</header>
-			<div className={s.layout}>
-				{menu}
-				<section className={s.content}>
-					<div className={s.toolbar}>
-						<h2>{title}</h2>
-						{data && <b>{intra ? (data.counts?.Export ?? 0) + (data.counts?.Import ?? 0) : data.total}</b>}
-						<button
-							className={app.outline}
-							disabled={!data?.total || exporting || query.isPlaceholderData}
-							onClick={exportRows}
-						>
-							<Download/>
-							{exporting ? "Esportazione…" : "Esporta"}
-						</button>
-					</div>
-					{!intra && (
-						<div className={s.search}>
-							<input
-								type="search"
-								aria-label="Cerca nei dati"
-								placeholder="Cerca nei dati…"
-								value={q}
-								onChange={(e) => {
-									search(e.target.value);
-									setOffset(0);
-								}}
-							/>
-						</div>
-					)}
-					{error && <p role="alert">{error}</p>}
-					{intra ? (
-						<Tabs
-							label="Direzione Intrastat"
-							active={direction}
-							items={["Export", "Import"].map((id) => ({ id, label: id, count: data?.counts?.[id] ?? 0 }))}
-							onChange={(id) => {
-								switchTo(id);
+				</div>
+				{!intra && (
+					<div className={s.search}>
+						<input
+							type="search"
+							aria-label="Cerca nei dati"
+							placeholder="Cerca nei dati…"
+							value={q}
+							onChange={(e) => {
+								search(e.target.value);
 								setOffset(0);
 							}}
-						>
-							{list}
-						</Tabs>
-					) : (
-						list
-					)}
-				</section>
-			</div>
+						/>
+					</div>
+				)}
+				{error && <p role="alert">{error}</p>}
+				{intra ? (
+					<Tabs
+						label="Direzione Intrastat"
+						active={direction}
+						items={["Export", "Import"].map((id) => ({ id, label: id, count: data?.counts?.[id] ?? 0 }))}
+						onChange={(id) => {
+							switchTo(id);
+							setOffset(0);
+						}}
+					>
+						{list}
+					</Tabs>
+				) : (
+					list
+				)}
+			</section>
 			{editing && (
 				<EntryDialog
 					row={editing}
 					title={editing.code ? "Modifica · " + title : createLabel}
 					direction={direction}
-					parties={parties}
+					kind={kind}
+					accounting={accounting}
 					url={"/api/tables/" + kind + "?direction=" + direction}
 					close={() => edit(undefined)}
 					saved={() => {
 						edit(undefined);
 						void query.refetch();
+						void client.invalidateQueries({ queryKey: ["rds"] });
 					}}
 				/>
 			)}
@@ -364,50 +421,92 @@ function CatalogView ({
 }
 
 function EntryDialog ({
-								 row,
-								 title,
-								 direction,
-								 parties,
-								 url,
-								 close,
-								 saved,
+	                      row,
+	                      title,
+	                      direction,
+	                      kind,
+	                      accounting,
+	                      url,
+	                      close,
+	                      saved,
 							 }: {
 	row: Row;
 	title: string;
 	direction: string;
-	parties: boolean;
+	kind: Catalog[0];
+	accounting: boolean;
 	url: string;
 	close: () => void;
 	saved: () => void;
 }) {
 	const ref = useRef<HTMLDialogElement>(null);
+	const form = useRef<HTMLFormElement>(null);
+	const confirmation = useRef<HTMLDialogElement>(null);
+	const [registry, setRegistry] = useState(String(row.registry ?? "Nessuno"));
 	const [busy, setBusy] = useState(false);
 	const [error, fail] = useState("");
 	useEffect(() => {
 		ref.current?.showModal();
 	}, []);
-	const fields = {
+	const fields: Record<string, string> = kind === "pairs" ? pairFields : kind === "addresses" ? addressFields : {
 		code: "Codice",
-		name: parties ? "Ragione sociale" : "Descrizione",
-		...(parties ? partyFields : {}),
+		name: kind === "parties" ? "Ragione sociale" : "Descrizione",
+		...(kind === "parties" ? partyFields : {}),
+		...(kind === "projects" ? { program: "Codice programma" } : {}),
+		...(kind === "phones" ? { prefix: "Prefisso senza +" } : {}),
 	};
+
+	function requestClose () {
+		if (busy || !form.current) return;
+		const values = new FormData(form.current);
+		const changed = Object.keys(fields).some((key) => values.get(key) !== String(row[key] ?? ""));
+		const registryChanged = direction && (
+			registry !== (row.registry ?? "Nessuno") || values.has("is_default") !== !!row.is_default
+		);
+		if (changed || registryChanged || (accounting && values.has("closed") !== !!row.closed)) confirmation.current?.showModal();
+		else close();
+	}
+
 	return (
 		<dialog
 			className={s.dialog}
 			ref={ref}
 			aria-label={title}
-			onCancel={(e) => (busy ? e.preventDefault() : close())}
+			onCancel={(e) => {
+				if (e.target !== e.currentTarget) return;
+				e.preventDefault();
+				requestClose();
+			}}
+			onClick={(e) => {
+				if (e.target !== e.currentTarget) return;
+				const { left, right, top, bottom } = e.currentTarget.getBoundingClientRect();
+				if (e.clientX < left || e.clientX > right || e.clientY < top || e.clientY > bottom) requestClose();
+			}}
 		>
 			<form
+				ref={form}
 				onSubmit={async (e) => {
 					e.preventDefault();
 					const values = Object.fromEntries(new FormData(e.currentTarget));
+					if (direction) values.registry = registry;
+					if (row.code) values.code = String(row.code);
+					if (kind === "phones") {
+						const code = String(values.code).trim() as CountryCode;
+						if (!isSupportedCountry(code) || getCountryCallingCode(code) !== String(values.prefix).trim()) {
+							fail("Verifica il codice ISO del paese e il prefisso internazionale senza +.");
+							return;
+						}
+					}
 					setBusy(true);
 					try {
 						await dataProvider.custom!({
 							url,
 							method: row.code ? "put" : "post",
-							payload: { ...values, is_default: !!values.is_default },
+							payload: {
+								...values,
+								...(accounting ? { closed: !!values.closed } : {}),
+								is_default: !!values.is_default,
+							},
 						});
 						saved();
 					} catch (err) {
@@ -416,7 +515,7 @@ function EntryDialog ({
 							status === 409
 								? "Codice già presente o predefinito già impostato."
 								: status === 400
-									? "Verifica i valori inseriti e il codice paese."
+									? "Verifica i valori inseriti e i codici collegati."
 									: "Salvataggio non riuscito. Riprova.",
 						);
 						setBusy(false);
@@ -435,20 +534,26 @@ function EntryDialog ({
 								defaultValue={String(row[key] ?? "")}
 								readOnly={key === "code" && !!row.code}
 								type={key === "obsolete_on" ? "date" : "text"}
-								required={key === "code" || key === "name"}
+								required={["code", "party", "project", "prefix"].includes(key) || (key === "name" && kind !== "addresses")}
 							/>
 						</label>
 					))}
+					{accounting && (
+						<label>
+							<input name="closed" type="checkbox" defaultChecked={!!row.closed}/> Chiuso
+						</label>
+					)}
 					{direction && (
 						<>
-							<label>
-								Registro
-								<select name="registry" defaultValue={String(row.registry ?? "Nessuno")}>
-									<option>Nessuno</option>
-									<option>Carico</option>
-									<option>Scarico</option>
-								</select>
-							</label>
+							<CatalogPicker
+								name="registry"
+								label="Registro"
+								placeholder="Cerca registro"
+								value={registry}
+								clearable={false}
+								entries={["Nessuno", "Carico", "Scarico"].map((code) => ({ code }))}
+								onSelect={setRegistry}
+							/>
 							<label>
 								<input name="is_default" type="checkbox" defaultChecked={!!row.is_default}/> Predefinito
 							</label>
@@ -457,7 +562,7 @@ function EntryDialog ({
 				</fieldset>
 				{error && <p role="alert">{error}</p>}
 				<footer>
-					<button type="button" disabled={busy} onClick={close}>
+					<button type="button" disabled={busy} onClick={requestClose}>
 						Annulla
 					</button>
 					<button className={app.primary} disabled={busy}>
@@ -465,6 +570,22 @@ function EntryDialog ({
 					</button>
 				</footer>
 			</form>
+			<dialog ref={confirmation} className={s.dialog} aria-label="Modifiche non salvate">
+				<h2>Vuoi salvare le modifiche?</h2>
+				<footer>
+					<button onClick={() => confirmation.current?.close()}>Continua a modificare</button>
+					<button onClick={close}>Annulla modifiche</button>
+					<button
+						className={app.primary}
+						onClick={() => {
+							confirmation.current?.close();
+							form.current?.requestSubmit();
+						}}
+					>
+						Salva
+					</button>
+				</footer>
+			</dialog>
 		</dialog>
 	);
 }

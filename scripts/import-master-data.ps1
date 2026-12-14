@@ -13,62 +13,85 @@ $connection['Integrated Security'] = $true
 $connection['TrustServerCertificate'] = $true
 $source = [System.Data.SqlClient.SqlConnection]::new($connection.ConnectionString)
 $pgUser = (docker compose config --format json | ConvertFrom-Json).services.postgres.environment.POSTGRES_USER
-if (!$pgUser) { throw 'Compose PostgreSQL user missing' }
+if (!$pgUser)
+{
+	throw 'Compose PostgreSQL user missing'
+}
 $start = [Diagnostics.ProcessStartInfo]::new('docker')
-foreach ($arg in @('compose','exec','-T','postgres','psql','-X','-v','ON_ERROR_STOP=1','-U',$pgUser,'-d',$TargetDatabase)) {
+foreach ($arg in @('compose', 'exec', '-T', 'postgres', 'psql', '-X', '-v', 'ON_ERROR_STOP=1', '-U', $pgUser, '-d', $TargetDatabase))
+{
 	$start.ArgumentList.Add($arg)
 }
 $start.UseShellExecute = $false
 $start.RedirectStandardInput = $true
 $start.StandardInputEncoding = [Text.UTF8Encoding]::new($false)
 
-function Copy-Catalog([string]$Table, [string]$Query) {
+function Copy-Catalog([string]$Table, [string]$Query)
+{
 	$command = $source.CreateCommand()
 	$command.CommandText = $Query
 	$command.CommandTimeout = 180
 	$reader = $command.ExecuteReader()
-	try {
+	try
+	{
 		$writer.WriteLine("COPY $Table FROM STDIN;")
 		$fields = [string[]]::new($reader.FieldCount)
 		$count = 0
-		while ($reader.Read()) {
-			for ($i=0; $i -lt $fields.Length; $i++) {
+		while ( $reader.Read())
+		{
+			for ($i = 0; $i -lt $fields.Length; $i++) {
 				$value = $reader.GetValue($i)
-				if ($value -is [datetime]) { $value = $value.ToString('yyyy-MM-dd') }
+				if ($value -is [datetime])
+				{
+					$value = $value.ToString('yyyy-MM-dd')
+				}
 				$field = ([string]$value).Trim()
-				$fields[$i] = if (!$field) { '\N' } else {
-					$field.Replace('\','\\').Replace("`t",'\t').Replace("`r",'\r').Replace("`n",'\n')
+				$fields[$i] = if (!$field)
+				{
+					'\N'
+				}
+				else
+				{
+					$field.Replace('\', '\\').Replace("`t", '\t').Replace("`r", '\r').Replace("`n", '\n')
 				}
 			}
-			$writer.WriteLine([string]::Join("`t",$fields))
+			$writer.WriteLine([string]::Join("`t", $fields))
 			$count++
 		}
 		$writer.WriteLine('\.')
 		Write-Host "$Table $count"
-	} finally { $reader.Dispose(); $command.Dispose() }
+	}
+	finally
+	{
+		$reader.Dispose();$command.Dispose()
+	}
 }
 
 $source.Open()
 $process = [Diagnostics.Process]::Start($start)
 $writer = $process.StandardInput
-try {
+try
+{
 	$writer.WriteLine(@'
 BEGIN;
 SET LOCAL client_encoding='UTF8';
 LOCK TABLE countries, localities, materials, parties, projects, cost_centers IN EXCLUSIVE MODE;
 DO $$
 BEGIN
-    IF EXISTS (SELECT FROM countries) OR EXISTS (SELECT FROM localities)
+    IF EXISTS (SELECT FROM countries c LEFT JOIN phone_regions p USING (code)
+               WHERE c.name IS DISTINCT FROM p.initial_country) OR EXISTS (SELECT FROM localities)
        OR EXISTS (SELECT FROM materials) OR EXISTS (SELECT FROM parties)
        OR EXISTS (SELECT FROM projects) OR EXISTS (SELECT FROM cost_centers) THEN
         RAISE EXCEPTION 'Catalogs already populated';
     END IF;
 END $$;
+CREATE TEMP TABLE raw_countries(code text PRIMARY KEY, name text);
 CREATE TEMP TABLE raw_places(id text PRIMARY KEY,name text,province text,postal text,country text);
 CREATE TEMP TABLE raw_sites(id text,code text,label text,street text,postal text,province text,
     city text,phone text,main boolean,review boolean,original text);
 '@)
-	Copy-Catalog countries "SELECT upper(naz_id),coalesce(nullif(naz_des,''),naz_id) FROM dbo.nazioni"
+	Copy-Catalog raw_countries "SELECT upper(naz_id),coalesce(nullif(naz_des,''),naz_id) FROM dbo.nazioni"
+	$writer.WriteLine('INSERT INTO countries SELECT * FROM raw_countries ON CONFLICT (code) DO UPDATE SET name=excluded.name;')
 	Copy-Catalog raw_places 'SELECT loc_id,loc_des,loc_pro,loc_cap,upper(loc_naz) FROM dbo.localita'
 	Copy-Catalog raw_sites @'
 SELECT concat('site-',SEDE),SEDE,DESCRIZISEDE,
@@ -153,10 +176,27 @@ BEGIN
 END $$;
 COMMIT;
 '@)
-} finally {
-	$source.Dispose()
-	try { $writer.Close() } catch [System.IO.IOException] {
-		if (!$process.HasExited) { throw }
-	} finally { $process.WaitForExit() }
 }
-if ($process.ExitCode) { throw 'PostgreSQL import failed' }
+finally
+{
+	$source.Dispose()
+	try
+	{
+		$writer.Close()
+	}
+	catch [System.IO.IOException]
+	{
+		if (!$process.HasExited)
+		{
+			throw
+		}
+	}
+	finally
+	{
+		$process.WaitForExit()
+	}
+}
+if ($process.ExitCode)
+{
+	throw 'PostgreSQL import failed'
+}

@@ -38,19 +38,35 @@
 }
 
 .menu {
-	padding: 20px 12px;
+	align-self: start;
+	padding-block: 17px;
+	overflow: clip;
 }
 
-.menu select {
+.desktopMenu {
+	display: flex;
+	flex-direction: column;
+	max-height: max(324px, calc(100dvh - 208px));
+}
+
+.menuScroll {
+	min-height: 0;
+	overflow-y: auto;
+	overscroll-behavior-y: contain;
+	scrollbar-width: thin;
+	padding: 3px 12px;
+}
+
+.mobileMenu {
 	display: none;
 }
 
 .menu h2 {
-	margin: 0 10px 32px;
+	margin: 3px 22px 32px;
 }
 
 .menu label {
-	margin: 0 6px 18px;
+	margin: 0 18px 15px;
 	position: relative;
 	color: var(--muted);
 }
@@ -60,7 +76,7 @@
 	left: 12px;
 }
 
-.menu input {
+.menu label input {
 	padding-left: 37px;
 }
 
@@ -157,8 +173,14 @@
 	padding: 20px 22px;
 }
 
+html:has(.dialog[open]) {
+	overflow: hidden;
+}
+
 .dialog {
 	color: inherit;
+	overflow: auto;
+	overscroll-behavior: contain;
 	width: min(660px, 95vw);
 	padding: 24px;
 }
@@ -182,6 +204,7 @@
 }
 
 .dialog footer {
+	flex-wrap: wrap;
 	justify-content: flex-end;
 	padding: 16px 0 0;
 }
@@ -193,14 +216,15 @@
 	}
 
 	.menu {
+		overflow: visible;
 		padding: 12px;
 	}
 
-	.menu select {
+	.mobileMenu {
 		display: block;
 	}
 
-	.menu :is(h2, label, button, p) {
+	.desktopMenu {
 		display: none;
 	}
 

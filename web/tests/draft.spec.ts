@@ -14,7 +14,10 @@ test("draft saves, conflict, expiration and logout", async ({ page, context }) =
 	await login();
 	await expect(page.getByRole("heading", { name: "Scrivania" })).toBeVisible();
 	await page.getByText("Nuova RDS").click();
-	await page.getByLabel("Sito", { exact: true }).selectOption({ index: 1 });
+	await page.getByLabel("Sito", { exact: true }).press("ArrowDown");
+	await page.getByLabel("Sito", { exact: true }).press("Enter");
+	await page.getByLabel("Causale", { exact: true }).fill("vendita");
+	await page.getByLabel("Causale", { exact: true }).press("Enter");
 	await page.getByLabel("Ragione sociale").fill("Officina Prova");
 	await page.getByText("Aggiungi merce").click();
 	await page.getByLabel("Descrizione materiale 1").fill("Test");

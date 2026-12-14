@@ -183,24 +183,78 @@ func TestDatabaseLogin(t *testing.T) {
 				t.Fatal("party missing")
 			}
 		}
+		defer db.Exec(`DELETE FROM reference_entries WHERE code='catalog-test';
+			DELETE FROM material_units WHERE code='catalog-test';
+			DELETE FROM party_addresses WHERE party_id='test-party';
+			DELETE FROM project_cig_cup WHERE project_id IN (SELECT id FROM projects WHERE code='catalog-test');
+			DELETE FROM projects WHERE code='catalog-test';
+			DELETE FROM programs WHERE code='catalog-test';
+			DELETE FROM cost_centers WHERE code='catalog-test'`)
+		for _, kind := range []string{"causes", "porto", "kinds", "choices", "incoterms", "currencies", "units", "programs", "projects", "cost_centers"} {
+			path := "/api/tables/" + kind
+			request("GET", path, "", operator, 403)
+			body := `{"code":"catalog-test","name":"Prova"}`
+			if kind == "projects" {
+				body = `{"code":"catalog-test","name":"Prova","program":"catalog-test"}`
+			}
+			request("POST", path, body, admin, 200)
+			request("PUT", path, strings.Replace(body, "Prova", "Modifica-"+kind, 1), admin, 200)
+			page := request("GET", path+"?q=catalog-test", "", admin, 200)
+			if !strings.Contains(page.Body.String(), "Modifica-"+kind) {
+				t.Fatal(page.Body.String())
+			}
+		}
+		request("POST", "/api/tables/pairs", `{"project":"catalog-test","cig":"TEST-CIG"}`, admin, 200)
+		request("POST", "/api/tables/addresses", `{"party":"T9876","name":"Sede test","city":"Milano","country_code":"IT"}`, admin, 200)
+		for _, kind := range []string{"addresses", "pairs"} {
+			path := "/api/tables/" + kind
+			q := map[string]string{"addresses": "T9876", "pairs": "catalog-test"}[kind]
+			page := request("GET", path+"?q="+q, "", admin, 200)
+			var rows struct{ Items []map[string]any }
+			if err := json.Unmarshal(page.Body.Bytes(), &rows); err != nil || len(rows.Items) != 1 {
+				t.Fatal(page.Body.String())
+			}
+			row := rows.Items[0]
+			if kind == "addresses" {
+				row["city"] = "Roma"
+			} else {
+				row["cup"] = "TEST-CUP"
+			}
+			body, _ := json.Marshal(row)
+			request("PUT", path, string(body), admin, 200)
+		}
+		parties := request("GET", "/api/rds/parties?recipient=true&code=T9876", "", operator, 200)
+		if !strings.Contains(parties.Body.String(), "Roma") {
+			t.Fatal(parties.Body.String())
+		}
+		options := request("GET", "/api/rds", "", operator, 200).Body.String()
+		for _, value := range []string{"Modifica-causes", "Modifica-porto", "Modifica-kinds", "Modifica-choices", "Modifica-incoterms", "Modifica-currencies", "Modifica-units", "Franco Vettore", "C/TO CALIBRAZIONE", "Italia"} {
+			if !strings.Contains(options, value) {
+				t.Fatalf("missing %s", value)
+			}
+		}
+		request("POST", "/api/rds", `{"siteId":"test-site","reason":"Modifica-causes","porto":"catalog-test","kind":"catalog-test"}`, operator, 201)
 		catalog := request("GET", "/api/rds/accounting", "", operator, 200)
-		if !strings.Contains(catalog.Body.String(), "U2") {
+		if !strings.Contains(catalog.Body.String(), "U2") || !strings.Contains(catalog.Body.String(), "TEST-CUP") {
 			t.Fatal("missing CUP")
 		}
-		request("POST", "/api/rds", `{"siteId":"test-site","project":"test-a","cig":"C1","cup":"U2"}`, operator, 422)
-		request("POST", "/api/rds", `{"siteId":"test-site","project":"test-a","cig":"C1","cup":"U1","program":"test-q"}`, operator, 201)
+		request("POST", "/api/rds", `{"siteId":"test-site","reason":"C/TO VENDITA","project":"test-a","cig":"C1","cup":"U2"}`, operator, 422)
+		request("POST", "/api/rds", `{"siteId":"test-site","reason":"C/TO VENDITA","project":"test-a","cig":"C1","cup":"U1","program":"test-q"}`, operator, 201)
 		request("GET", "/api/rds/accounting", "", admin, 404)
-		request("POST", "/api/rds", `{"siteId":"test-site","project":"A","costCenter":"B"}`, operator, 422)
+		request("POST", "/api/rds", `{"siteId":"test-site","reason":"C/TO VENDITA","project":"A","costCenter":"B"}`, operator, 422)
 		request("POST", "/api/rds", `{"siteId":"test-site","openingDate":"2026-02-29"}`, operator, 422)
-		request("POST", "/api/rds", `{"siteId":"test-site","division":"unknown"}`, operator, 422)
-		request("POST", "/api/rds", `{"siteId":"test-site","approvers":[{"division":"unknown"}]}`, operator, 422)
-		request("POST", "/api/rds", `{"siteId":"test-site","lines":[{"id":"a","quantity":"3"}],"boxes":[{"contents":{"a":"1"}},{"contents":{"a":"2.1"}}]}`, operator, 422)
-		request("POST", "/api/rds", `{"siteId":"test-site","lines":[{"quantity":"many"}]}`, operator, 422)
+		request("POST", "/api/rds", `{"siteId":"test-site","reason":"C/TO VENDITA","division":"unknown"}`, operator, 422)
+		request("POST", "/api/rds", `{"siteId":"test-site","reason":"C/TO VENDITA","approvers":[{"division":"unknown"}]}`, operator, 422)
+		request("POST", "/api/rds", `{"siteId":"test-site","reason":"C/TO VENDITA","lines":[{"id":"a","quantity":"3"}],"boxes":[{"contents":{"a":"1"}},{"contents":{"a":"2.1"}}]}`, operator, 422)
+		request("POST", "/api/rds", `{"siteId":"test-site","reason":"C/TO VENDITA","lines":[{"quantity":"many"}]}`, operator, 422)
 		for _, test := range []struct{ body, path string }{
-			{`{"siteId":"test-site","lines":[{"id":"one","unit":"invalid"}]}`, "lines.one.unit"},
-			{`{"siteId":"test-site","boxes":[{"id":"one","tare":"abc"}]}`, "boxes.one.tare"},
+			{`{"siteId":"test-site","reason":"C/TO VENDITA","lines":[{"id":"one","unit":"invalid"}]}`, "lines.one.unit"},
+			{`{"siteId":"test-site","reason":"C/TO VENDITA","boxes":[{"id":"one","tare":"abc"}]}`, "boxes.one.tare"},
+			{`{"siteId":"test-site"}`, "reason"},
+			{`{"siteId":"test-site","reason":"   "}`, "reason"},
+			{`{"siteId":"test-site","porto":"Altro"}`, "porto"},
 			{`{"siteId":"test-site","packingDate":"2026-02-31"}`, "packingDate"},
-			{`{"siteId":"test-site","approvers":[{"division":"unknown"}]}`, "approvers.0.division"},
+			{`{"siteId":"test-site","reason":"C/TO VENDITA","approvers":[{"division":"unknown"}]}`, "approvers.0.division"},
 		} {
 			response := request("POST", "/api/rds", test.body, operator, 422)
 			var problem struct{ FieldErrors map[string]string }
@@ -208,7 +262,7 @@ func TestDatabaseLogin(t *testing.T) {
 				t.Fatal(response.Body.String())
 			}
 		}
-		body := `{"siteId":"test-site","lines":[{"quantity":"2.75","createdBy":"forged","updatedAt":"2000-01-01"}]}`
+		body := `{"siteId":"test-site","reason":"C/TO VENDITA","lines":[{"quantity":"2.75","createdBy":"forged","updatedAt":"2000-01-01"}]}`
 		var directory struct {
 			Sites []struct {
 				Code       string
@@ -249,7 +303,7 @@ func TestDatabaseLogin(t *testing.T) {
 		if strings.Contains(request("GET", "/api/rds", "", admin, 200).Body.String(), draft.ID) {
 			t.Fatal("out-of-scope draft returned")
 		}
-		update := `{"siteId":"test-site","version":1}`
+		update := `{"siteId":"test-site","reason":"C/TO VENDITA","version":1}`
 		request("PUT", path, update, operator, 200)
 		request("PUT", path, update, operator, 409)
 		revision := `{"siteId":"test-site","version":2}`

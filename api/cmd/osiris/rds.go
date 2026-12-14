@@ -57,6 +57,17 @@ func (a auth) drafts(w http.ResponseWriter, r *http.Request) {
 			err = a.db.QueryRowContext(ctx, accountingCatalog, user.Username).Scan(&result)
 		} else if id == "" {
 			err = a.db.QueryRowContext(ctx, `SELECT jsonb_build_object(
+ 'catalogs', (SELECT jsonb_object_agg(kind, entries) FROM (
+   SELECT kind, jsonb_agg(jsonb_build_object('code',code,'name',name) ORDER BY code) entries
+   FROM reference_entries WHERE kind IN ('causes','kinds','incoterms','currencies','porto','choices')
+   GROUP BY kind
+   UNION ALL
+   SELECT 'countries',jsonb_agg(jsonb_build_object('code',c.code,'name',c.name,'alias',p.name) ORDER BY c.code)
+   FROM countries c LEFT JOIN phone_regions p USING (code)
+   UNION ALL
+   SELECT 'phones',jsonb_agg(jsonb_build_object('code',p.code,'name',p.name,'prefix',p.prefix,'alias',c.name) ORDER BY p.code)
+   FROM phone_regions p LEFT JOIN countries c USING (code)
+ ) catalogs WHERE EXISTS (SELECT FROM rds_draft_access WHERE username=$1)),
  'units', (SELECT jsonb_agg(jsonb_build_object('code',code,'label',label) ORDER BY position,code) FROM material_units),
  'sites', COALESCE((SELECT jsonb_agg(jsonb_build_object('id',s.id,'name',s.name,'canCreate',a.can_create,
  'code',coalesce(s.short_code,upper(s.id)),
@@ -113,10 +124,6 @@ func (a auth) drafts(w http.ResponseWriter, r *http.Request) {
 	}
 	if id != "" && input.Version < 1 {
 		problem(w, 422, "invalid_version", "Manca la versione della bozza. Apri la pratica in una nuova scheda per verificare la versione salvata.")
-		return
-	}
-	if input.Kind != "" && input.Kind != "Nazionale" && input.Kind != "Internazionale" {
-		fieldProblem(w, "kind", "Tipologia: scegli Nazionale o Internazionale.")
 		return
 	}
 	for _, date := range []struct{ path, label, value string }{{"openingDate", "Data apertura", input.OpeningDate}, {"delivery", "Data consegna", input.Delivery}, {"packingDate", "Data imballo", input.PackingDate}} {
@@ -216,6 +223,29 @@ func (a auth) drafts(w http.ResponseWriter, r *http.Request) {
 		if input.OpeningDate == "" {
 			input.OpeningDate = previous.OpeningDate
 		}
+	}
+	for _, field := range []struct{ path, kind, value, prior string }{
+		{"kind", "kinds", input.Kind, previous.Kind},
+		{"porto", "porto", input.Porto, previous.Porto},
+	} {
+		if field.value == "" || field.value == field.prior {
+			continue
+		}
+		var valid bool
+		err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT FROM reference_entries WHERE kind=$1 AND code=$2)", field.kind, field.value).Scan(&valid)
+		if err != nil {
+			unavailable()
+			return
+		}
+		if !valid {
+			fieldProblem(w, field.path, "Scegli una voce dall’elenco.")
+			return
+		}
+	}
+	input.Reason = strings.TrimSpace(input.Reason)
+	if input.Reason == "" {
+		fieldProblem(w, "reason", "Seleziona la causale della spedizione.")
+		return
 	}
 	divisions := map[string]string{input.Division: "division"}
 	for i, a := range input.Approvers {

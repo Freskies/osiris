@@ -1,12 +1,21 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { dataProvider } from "../../dataProvider";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useController, useFormContext } from "react-hook-form";
 import type { Values } from "./DraftFields";
-import s from "./Shipment.module.css";
+import { phoneFields } from "./contacts";
+import { CatalogPicker } from "../../shared/catalog/CatalogPicker";
+import s from "../../shared/catalog/CatalogPicker.module.css";
 
-type Details = { countryCode?: string | null; country?: string | null; phone?: string | null };
-type Destination = Details & { id: string; label: string; address: string; contact?: string | null };
+type Details = { phone?: string | null };
+type Destination = Details & {
+	id: string;
+	label: string;
+	address: string;
+	countryCode?: string | null;
+	country?: string | null;
+	contact?: string | null;
+};
 type Party = Details & {
 	name: string;
 	code: string;
@@ -19,14 +28,9 @@ const recipientKey = (code: string) => ["rds", "recipient", code];
 export type PartyField = "recipient" | "owner" | "transferee" | "broker";
 type Props = { name: PartyField; label: string };
 
-export function PartyPicker ({ name, label }: Props) {
-	const { control, getValues, setValue, watch } = useFormContext<Values>();
-	const recipient = name === "recipient";
-	const code = recipient ? watch("recipientCode") : "";
-	const addressId = recipient ? watch("recipientAddressId") : "";
-	const client = useQueryClient();
+function useRecipientDetails (code: string) {
 	// Restoring the list must never replace edits in a saved draft.
-	const details = useQuery({
+	return useQuery({
 		queryKey: recipientKey(code),
 		enabled: !!code,
 		staleTime: 30000,
@@ -40,7 +44,17 @@ export function PartyPicker ({ name, label }: Props) {
 			return data.items.find((item) => item.code === code) ?? null;
 		},
 	});
+}
+
+export function PartyPicker ({ name, label }: Props) {
+	const { control, getValues, setValue, watch } = useFormContext<Values>();
+	const recipient = name === "recipient";
+	const code = recipient ? watch("recipientCode") : "";
+	const addressId = recipient ? watch("recipientAddressId") : "";
+	const client = useQueryClient();
+	const details = useRecipientDetails(code);
 	const addresses = details.data?.addresses ?? [];
+	const manual = useRef<Pick<Values, "address" | "country" | "countryCode" | "contact" | "phone" | "phoneCountry"> | null>(null);
 	const { field } = useController({ name, control });
 	const id = useId();
 	const [open, setOpen] = useState(false);
@@ -97,10 +111,12 @@ export function PartyPicker ({ name, label }: Props) {
 		const dirty = { shouldDirty: true };
 		setValue("recipientAddressId", address?.id ?? "", dirty);
 		setValue("address", address?.address ?? "", dirty);
-		setValue("countryCode", (address ? address.countryCode : party.countryCode) ?? "", dirty);
-		setValue("country", (address ? address.country : party.country) ?? "", dirty);
+		setValue("countryCode", address?.countryCode ?? "", dirty);
+		setValue("country", address?.country ?? "", dirty);
 		setValue("contact", address?.contact ?? "", dirty);
-		setValue("phone", address?.phone || party.phone || "", dirty);
+		const phone = phoneFields(address?.phone || party.phone || "", getValues("countryCode"));
+		setValue("phoneCountry", phone.phoneCountry, dirty);
+		setValue("phone", phone.phone, dirty);
 	}
 
 	function choose (party: Party) {
@@ -109,7 +125,8 @@ export function PartyPicker ({ name, label }: Props) {
 			if (party.code !== getValues("recipientCode")) {
 				setValue("recipientCode", party.code, { shouldDirty: true });
 				setValue("email", party.email ?? "", { shouldDirty: true });
-				applyAddress(party, party.addresses?.[0]);
+				manual.current = null;
+				applyAddress(party);
 			}
 		}
 		field.onChange(party.name || party.code);
@@ -219,28 +236,44 @@ export function PartyPicker ({ name, label }: Props) {
 					</button>
 				</p>
 			)}
-			{code && addresses.length > 0 && (addresses.length > 1 || addresses[0].id !== addressId) && (
-				<label>
-					Sede di consegna
-					<select
-						aria-label="Sede di consegna"
-						value={addressId}
-						onChange={(event) => {
-							const address = addresses.find((item) => item.id === event.target.value);
-							if (address && details.data) applyAddress(details.data, address);
-						}}
-					>
-						{!addresses.some((item) => item.id === addressId) && (
-							<option value={addressId}>Indirizzo salvato</option>
-						)}
-						{addresses.map((item) => (
-							<option key={item.id} value={item.id}>
-								{[item.label, item.address, item.country, item.contact].filter(Boolean).join(" · ") ||
-									item.id}
-							</option>
-						))}
-					</select>
-				</label>
+			{recipient && (
+				<CatalogPicker
+					name="recipientAddressId"
+					label="Sede di consegna"
+					placeholder={addresses.length ? "Manuale o cerca sede" : ""}
+					fallbackLabel="Indirizzo salvato"
+					disabled={!addresses.length && !addressId}
+					value={addressId}
+					entries={[
+						...(addressId ? [{ code: "", label: "Inserimento manuale" }] : []),
+						...addresses.map((item) => ({
+							code: item.id,
+							label: [item.label, item.address, item.country, item.contact].filter(Boolean).join(" · ") || item.id,
+						})),
+					]}
+					onSelect={(id) => {
+						if (!id) {
+							const dirty = { shouldDirty: true };
+							setValue("recipientAddressId", "", dirty);
+							setValue("address", manual.current?.address ?? "", dirty);
+							setValue("country", manual.current?.country ?? "", dirty);
+							setValue("countryCode", manual.current?.countryCode ?? "", dirty);
+							if (manual.current) {
+								setValue("contact", manual.current.contact, dirty);
+								setValue("phone", manual.current.phone, dirty);
+								setValue("phoneCountry", manual.current.phoneCountry, dirty);
+							}
+							return;
+						}
+						const address = addresses.find((item) => item.id === id);
+						if (!address || !details.data) return;
+						if (!addressId) {
+							const { address, country, countryCode, contact, phone, phoneCountry } = getValues();
+							manual.current = { address, country, countryCode, contact, phone, phoneCountry };
+						}
+						applyAddress(details.data, address);
+					}}
+				/>
 			)}
 		</>
 	);

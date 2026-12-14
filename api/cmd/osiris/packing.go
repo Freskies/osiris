@@ -64,7 +64,7 @@ func (d *draftBody) validatePacking() error {
 			available := remaining[id]
 			path := "boxes." + b.ID + ".contents." + id
 			if _, exists := remaining[id]; !exists {
-				return fmt.Errorf("Collo %d: il materiale associato non esiste più.", i+1)
+				return fmt.Errorf("collo %d: il materiale associato non esiste più", i+1)
 			}
 			if q == nil || q.Sign() <= 0 {
 				return &invalidField{path, fmt.Sprintf("Collo %d: inserisci una quantità positiva o svuota il campo.", i+1)}

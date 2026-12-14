@@ -1,0 +1,97 @@
+import { useContext } from "react";
+import type { CountryCode } from "libphonenumber-js/max";
+import { useFormContext } from "react-hook-form";
+import { phoneFields, phoneRegion } from "./contacts";
+import { DraftContext, type Values } from "./DraftFields";
+import { CatalogPicker } from "../../shared/catalog/CatalogPicker";
+import s from "./Shipment.module.css";
+
+function caption (name: string, code: string) {
+	return [name, code && "(" + code.toUpperCase() + ")"].filter(Boolean).join(" ");
+}
+
+export function CountryField () {
+	const { catalogs } = useContext(DraftContext);
+	const { watch, setValue, getValues } = useFormContext<Values>();
+	const [country, code, addressId] = watch(["country", "countryCode", "recipientAddressId"]);
+	if (addressId) {
+		return (
+			<label>
+				Nazione
+				<input name="country" readOnly value={caption(country, code)}/>
+			</label>
+		);
+	}
+	const countryOptions = (catalogs.countries ?? []).map(({ name, code, alias }) => ({
+		code,
+		label: caption(name, code),
+		keywords: alias,
+	}));
+	return (
+		<CatalogPicker
+			name="country"
+			label="Nazione"
+			placeholder="Cerca nazione"
+			entries={countryOptions}
+			value={code || country}
+			fallbackLabel={caption(country, code)}
+			onSelect={(next) => {
+				const selected = catalogs.countries?.find((item) => item.code === next);
+				const dirty = { shouldDirty: true };
+				setValue("country", selected?.name ?? "", dirty);
+				setValue("countryCode", next, dirty);
+				if (!getValues("phone")) setValue("phoneCountry", phoneRegion(next), dirty);
+			}}
+		/>
+	);
+}
+
+export function PhoneField ({ error }: { error: string }) {
+	const { watch, setValue } = useFormContext<Values>();
+	const { catalogs } = useContext(DraftContext);
+	const phoneOptions = (catalogs.phones ?? []).map(({ code, name, prefix, alias }) => ({
+		code,
+		label: code + " +" + prefix,
+		description: name,
+		keywords: alias,
+	}));
+	const [phone, region] = watch(["phone", "phoneCountry"]);
+
+	function update (value: string, code: CountryCode) {
+		const next = phoneFields(value, code);
+		setValue("phoneCountry", next.phoneCountry, { shouldDirty: true });
+		setValue("phone", next.phone, { shouldDirty: true });
+	}
+
+	return (
+		<div>
+			<label htmlFor="recipient-phone">Telefono</label>
+			<div className={s.phone}>
+				<CatalogPicker
+					name="phoneCountry"
+					label="Paese telefono"
+					hideLabel
+					clearable={false}
+					placeholder="Cerca"
+					value={region}
+					entries={phoneOptions}
+					onSelect={(code) => update(phone, code as CountryCode)}
+				/>
+				<input
+					id="recipient-phone"
+					name="phone"
+					type="tel"
+					value={phone}
+					aria-invalid={!!error}
+					title={error || undefined}
+					onChange={({ target }) => {
+						if (target.value.length > phone.length && target.selectionStart === target.value.length)
+							update(target.value, region);
+						else setValue("phone", target.value, { shouldDirty: true });
+					}}
+					onBlur={({ target }) => update(target.value, region)}
+				/>
+			</div>
+		</div>
+	);
+}

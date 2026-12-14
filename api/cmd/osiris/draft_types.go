@@ -104,6 +104,7 @@ type draftBody struct {
 	Incoterms           string     `json:"incoterms"`
 	IncotermsName       string     `json:"incotermsName"`
 	IncotermsPlace      string     `json:"incotermsPlace"`
+	Porto               string     `json:"porto"`
 	Currency            string     `json:"currency"`
 	CurrencyName        string     `json:"currencyName"`
 	Inspection          bool       `json:"inspection"`

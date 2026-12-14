@@ -3,7 +3,7 @@ import { useForm, FormProvider } from "react-hook-form";
 import { useNavigate, useParams } from "react-router";
 import { PracticeForm } from "../../shared/practice/PracticeForm";
 import { authProvider } from "../auth/Session";
-import type { Site, Unit } from "./types";
+import type { Catalogs, Site, Unit } from "./types";
 import { dataProvider } from "../../dataProvider";
 import s from "../../App.module.css";
 
@@ -18,15 +18,18 @@ import {
 	type Values,
 	type RecordData,
 } from "./DraftFields";
+import { contactErrors, parsePhone } from "./contacts";
 import { Shipment } from "./Shipment";
 
 export function Editor ({
-									units,
-									sites,
-									user,
-									refresh,
-									locked,
+	                        catalogs,
+	                        units,
+	                        sites,
+	                        user,
+	                        refresh,
+	                        locked,
 								}: {
+	catalogs: Catalogs;
 	units: Unit[];
 	sites: Site[];
 	user: string;
@@ -127,6 +130,16 @@ export function Editor ({
 			setIssue({ name: "openingDate", message: "Inserisci la data di apertura." });
 			return;
 		}
+		if (!data.reason.trim()) {
+			setIssue({ name: "reason", message: "Seleziona la causale della spedizione." });
+			return;
+		}
+		const { phoneCountry, ...draft } = data;
+		const error = Object.entries(contactErrors(data)).find(([, message]) => message);
+		if (error) {
+			setIssue({ name: error[0], message: error[1] });
+			return;
+		}
 		const invalid = allocationError(data);
 		if (invalid) {
 			setIssue(invalid);
@@ -138,7 +151,12 @@ export function Editor ({
 				url,
 				method: fresh ? "post" : "put",
 				payload: {
-					...data,
+					...draft,
+					currencyName: draft.currencyName ||
+						catalogs.currencies?.find(({ code }) => code === draft.currency)?.name || "",
+					contact: data.contact.trim(),
+					email: data.email.trim(),
+					phone: parsePhone(data.phone, phoneCountry)?.number ?? "",
 					lines: data.lines.map(editableRow),
 					boxes: data.boxes.map(editableRow),
 					version: record?.version,
@@ -182,7 +200,7 @@ export function Editor ({
 	if (!fresh && !record) return <p>{message || "Caricamento…"}</p>;
 	return (
 		<FormProvider {...methods}>
-			<DraftContext.Provider value={{ units, issue }}>
+			<DraftContext.Provider value={{ catalogs, units, issue }}>
 				<PracticeForm
 					title={record?.number ?? preview}
 					status={record?.status ?? "Bozza"}
@@ -235,6 +253,10 @@ export function Editor ({
 						fresh={fresh}
 						editable={!!editable}
 						busy={isSubmitting}
+						onHeaderChange={(name, value) => {
+							methods.setValue(name, value, { shouldDirty: true });
+							if (issue?.name === name) setIssue(undefined);
+						}}
 					/>
 				</PracticeForm>
 			</DraftContext.Provider>

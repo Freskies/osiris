@@ -1,9 +1,9 @@
 import { useCustom } from "@refinedev/core";
-import { useContext, useId } from "react";
+import { useContext } from "react";
 import { useFormContext } from "react-hook-form";
 import { DraftContext, type Values } from "./DraftFields";
 import { commonFields } from "./fields";
-import { CatalogPicker, type Entry } from "./CatalogPicker";
+import { CatalogPicker, type Entry } from "../../shared/catalog/CatalogPicker";
 import app from "../../App.module.css";
 import s from "./Shipment.module.css";
 
@@ -27,11 +27,10 @@ export function Accounting ({ index }: { index?: number }) {
 	const { query } = useCustom<Catalog>({
 		url: "/api/rds/accounting",
 		method: "get",
-		queryOptions: { staleTime: 300000, retry: false },
+		queryOptions: { queryKey: ["rds", "accounting"], staleTime: 300000, retry: false },
 	});
 	const { issue } = useContext(DraftContext);
-	const { watch, setValue, register } = useFormContext<Values>();
-	const id = useId();
+	const { watch, setValue } = useFormContext<Values>();
 	const path = (key: Key) => (index === undefined ? key : (`lines.${index}.${key}` as const));
 	const set = (key: Key, value?: string | null) => setValue(path(key), value ?? "", { shouldDirty: true });
 	const catalog = query.data?.data;
@@ -41,28 +40,34 @@ export function Accounting ({ index }: { index?: number }) {
 
 	function change (key: Key, value: string) {
 		set(key, value);
-		if (key === "project") {
-			const project = projects.find((p) => p.code === value);
-			set("projectName", project?.description);
-			set("cig", unique(project?.pairs ?? [], "cig"));
-			set("cup", unique(project?.pairs ?? [], "cup"));
-			if (value) {
-				set("costCenter", "");
-				set("costCenterName", "");
-			}
-			if (project) change("program", project.program ?? "");
-		} else if (key === "costCenter") {
-			set("costCenterName", centers.find((c) => c.code === value)?.description);
-			if (value) change("project", "");
-		} else if (key === "program") {
-			set("programName", programs.find((p) => p.code === value)?.description);
-		} else if (key === "cig" || key === "cup") {
-			const other = key === "cig" ? "cup" : "cig";
-			const matching = value ? pairs.filter((pair) => pair[key] === value) : pairs;
-			const previous = watch(path(other));
-			if (!previous || !matching.some((pair) => pair[other] === previous)) {
-				set(other, unique(matching, other));
-			}
+		switch (key) {
+			case "project":
+				const project = projects.find((p) => p.code === value);
+				set("projectName", project?.description);
+				set("cig", unique(project?.pairs ?? [], "cig"));
+				set("cup", unique(project?.pairs ?? [], "cup"));
+				if (value) {
+					set("costCenter", "");
+					set("costCenterName", "");
+				}
+				if (project) change("program", project.program ?? "");
+				break;
+			case "costCenter":
+				set("costCenterName", centers.find((c) => c.code === value)?.description);
+				if (value) change("project", "");
+				break;
+			case "program":
+				set("programName", programs.find((p) => p.code === value)?.description);
+				break;
+			case "cig":
+			case "cup":
+				const other = key === "cig" ? "cup" : "cig";
+				const matching = value ? pairs.filter((pair) => pair[key] === value) : pairs;
+				const previous = watch(path(other));
+				if (!previous || !matching.some((pair) => pair[other] === previous)) {
+					set(other, unique(matching, other));
+				}
+				break;
 		}
 	}
 
@@ -98,31 +103,18 @@ export function Accounting ({ index }: { index?: number }) {
 							/>
 						);
 					}
-					const input = {
-						...register(name),
-						disabled: !catalog,
-						value,
-						"aria-label": label,
-						"aria-invalid": issue?.name === name,
-						"aria-describedby": issue?.name === name ? "draft-error" : undefined,
-						onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
-							change(key, event.target.value),
-					};
-
-					const options = codes(pairs, key);
 					return (
-						<label key={key} htmlFor={id + key}>
-							{label}
-							<select {...input} id={id + key}>
-								<option value="">{options.length ? "Seleziona" : "—"}</option>
-								{value && !options.includes(value) && <option value={value}>{value} (precedente)</option>}
-								{options.map((code) => (
-									<option key={code} value={code}>
-										{code}
-									</option>
-								))}
-							</select>
-						</label>
+						<CatalogPicker
+							key={name}
+							name={name}
+							label={label}
+							value={value}
+							placeholder={"Cerca " + label}
+							entries={codes(pairs, key).map((code) => ({ code }))}
+							disabled={!catalog}
+							invalid={issue?.name === name}
+							onSelect={(code) => change(key, code)}
+						/>
 					);
 				})}
 			</div>

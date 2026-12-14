@@ -1,4 +1,4 @@
-export const headerFields = {
+export const shipmentFields = {
 	"Dati della spedizione": {
 		kind: ["Tipologia", "kind"],
 		location: ["Ubicazione del materiale", "text"],
@@ -20,12 +20,12 @@ export const headerFields = {
 		purchaseOrder: ["Ordine d’acquisto", "text"],
 		salesContract: ["Contratto di vendita", "text"],
 		rda: ["RDA", "text"],
-		incoterms: ["Codice Incoterms", "text"],
-		incotermsName: ["Incoterms", "text"],
-		incotermsPlace: ["Luogo Incoterms", "text"],
-		currency: ["Valuta", "text"],
-		currencyName: ["Descrizione valuta", "text"],
+		incoterms: ["Incoterms", "incoterms"],
+		porto: ["Porto", "porto"],
+		currency: ["Valuta", "currency"],
 	},
+} as const;
+export const additionalFields = {
 	"Altre informazioni": {
 		inspection: ["Obbligo collaudo", "check"],
 		inspectionNotes: ["Dettagli collaudo", "text"],
@@ -46,6 +46,7 @@ export const headerFields = {
 		brokerPhone: ["Telefono broker", "text"],
 	},
 } as const;
+export const headerFields = { ...shipmentFields, ...additionalFields };
 export const commonFields = {
 	"Dati contabili": {
 		project: ["Commessa", "text"],

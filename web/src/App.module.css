@@ -209,8 +209,8 @@ footer,
 }
 
 .sidebar .group {
-	width: 100%;
-	justify-content: space-between;
+	user-select: text;
+	line-height: 17px;
 	text-transform: uppercase;
 	letter-spacing: 0;
 	text-align: left;
@@ -221,25 +221,9 @@ footer,
 	font-size: 11px;
 }
 
-.group svg {
-	width: 14px;
-}
-
-.group[aria-controls="nav-Ufficio"] svg {
-	display: none;
-}
-
-.group[aria-expanded="false"] svg {
-	transform: rotate(-90deg);
-}
-
 @media (min-width: 851px) {
 	.shell[data-compact="true"] .group {
 		display: none;
-	}
-
-	.shell[data-compact="true"] nav > div {
-		display: block;
 	}
 }
 
