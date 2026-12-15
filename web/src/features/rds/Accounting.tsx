@@ -23,6 +23,22 @@ function unique (pairs: Pair[], key: keyof Pair) {
 	return options.length === 1 && pairs.every((pair) => pair[key]) ? options[0] : "";
 }
 
+export function accountingDefaults (header: Values) {
+	const copy = {} as Record<Key, string>;
+	for (const key of Object.keys(fields) as Key[]) copy[key] = header[key];
+	return copy;
+}
+
+export function confirmAccounting (draft: Values) {
+	const rows = draft.lines.flatMap((line, index) =>
+		visibleFields.some((key) => line[key] !== draft[key]) ? [index + 1] : [],
+	);
+	return !rows.length || window.confirm(
+		"I dati contabili della merce differiscono dalla testata per le righe " + rows.join(", ") +
+		". Vuoi salvare comunque?",
+	);
+}
+
 export function Accounting ({ index }: { index?: number }) {
 	const { query } = useCustom<Catalog>({
 		url: "/api/rds/accounting",
@@ -86,7 +102,7 @@ export function Accounting ({ index }: { index?: number }) {
 				{visibleFields.map((key) => {
 					const name = path(key);
 					const value = watch(name);
-					const label = fields[key][0] + (index === undefined ? "" : " " + (index + 1));
+					const label = fields[key][0];
 					if (key === "project" || key === "program" || key === "costCenter") {
 						return (
 							<CatalogPicker

@@ -3,16 +3,17 @@ BEGIN;
 CREATE TEMP TABLE demo_sites (old_id text, new_id text) ON COMMIT DROP;
 INSERT INTO demo_sites VALUES ('demo-to','torino'), ('demo-mi','gorgonzola');
 UPDATE rds_drafts SET site_id=new_id FROM demo_sites WHERE site_id=old_id;
-INSERT INTO rds_draft_access
-SELECT username, new_id, can_create, can_edit FROM rds_draft_access JOIN demo_sites ON site_id=old_id
-ON CONFLICT DO NOTHING;
-DELETE FROM rds_draft_access USING demo_sites WHERE site_id=old_id;
+INSERT INTO user_urs_sites (username, site_id)
+SELECT username, new_id FROM user_urs_sites JOIN demo_sites ON site_id=old_id ON CONFLICT DO NOTHING;
+DELETE FROM user_urs_sites USING demo_sites WHERE site_id=old_id;
 DELETE FROM rds_sites USING demo_sites WHERE id=old_id;
 
-WITH grants AS (
-	INSERT INTO rds_draft_access (username, site_id, can_create, can_edit)
-	SELECT 'admin', id, true, true FROM rds_sites WHERE id IN ('gorgonzola','roma','aquila','torino')
-	ON CONFLICT DO NOTHING RETURNING site_id
+WITH new_role AS (
+	INSERT INTO user_roles (username, role_code, is_responsible)
+	SELECT username, 'rds', true FROM app_users WHERE username = 'admin' AND permission_version = 1
+	ON CONFLICT DO NOTHING RETURNING username
+), grants AS (
+	SELECT id AS site_id FROM rds_sites WHERE EXISTS (SELECT FROM new_role)
 )
 INSERT INTO rds_drafts (site_id, requester, updated_by, body)
 SELECT site_id, 'admin', 'admin', jsonb_build_object(

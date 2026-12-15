@@ -12,6 +12,8 @@ type Props = {
 	clearable?: boolean;
 	confirmOnBlur?: boolean;
 	entries: Entry[];
+	onSearch?: (term: string) => void;
+	emptyMessage?: string;
 	allowText?: boolean;
 	placeholder?: string;
 	fallbackLabel?: string;
@@ -28,8 +30,8 @@ export function CatalogPicker ({
 	                               name, label, value, description, entries, hideLabel, clearable = true,
 	                               confirmOnBlur = true, allowText, fallbackLabel,
 	                               placeholder = "Cerca codice o descrizione", required, disabled,
-	                               invalid, onSelect,
-                               }: Props) {
+	                               invalid, onSelect, onSearch, emptyMessage,
+										 }: Props) {
 	const id = useId();
 	const list = useRef<HTMLDivElement>(null);
 	const [open, setOpen] = useState(false);
@@ -73,6 +75,7 @@ export function CatalogPicker ({
 		if (code !== undefined && code !== value) onSelect(code);
 		setOpen(false);
 		setSearch(undefined);
+		onSearch?.("");
 		setActive(-1);
 		setLimit(batch);
 	}
@@ -123,6 +126,7 @@ export function CatalogPicker ({
 					onBlur={finish}
 					onChange={(event) => {
 						setSearch(event.target.value);
+						onSearch?.(event.target.value.trim());
 						if (allowText) onSelect(event.target.value);
 						setActive(-1);
 						setLimit(batch);
@@ -182,7 +186,7 @@ export function CatalogPicker ({
 							</div>
 						))}
 					</div>
-					{!matches.length && <div role="status">Nessun risultato</div>}
+					{!matches.length && <div role="status">{emptyMessage ?? "Nessun risultato"}</div>}
 				</div>
 			)}
 		</div>

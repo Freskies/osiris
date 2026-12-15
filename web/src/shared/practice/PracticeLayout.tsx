@@ -1,18 +1,19 @@
 import layout from "./Practice.module.css";
-import type { ReactNode } from "react";
+import { PracticeActions } from "./PracticeForm";
+import { useContext, type ReactNode } from "react";
 import { Tabs, type Tab } from "../tabs/Tabs";
 import s from "../../App.module.css";
 
 export function PracticeLayout<Id extends string> ({
-																		tabs,
-																		active,
-																		onChange,
-																		error,
-																		dirty,
-																		updatedAt,
-																		footerActions,
-																		summary,
-																		children,
+	                                                   tabs,
+	                                                   active,
+	                                                   onChange,
+	                                                   error,
+	                                                   dirty,
+	                                                   updatedAt,
+	                                                   footerActions,
+	                                                   summary,
+	                                                   children,
 																	}: {
 	tabs: readonly Tab<Id>[];
 	active: Id;
@@ -24,6 +25,7 @@ export function PracticeLayout<Id extends string> ({
 	summary: ReactNode;
 	children: ReactNode;
 }) {
+	const actions = useContext(PracticeActions);
 	return (
 		<div className={s.split}>
 			<section className={s.box + " " + layout.body}>
@@ -48,7 +50,13 @@ export function PracticeLayout<Id extends string> ({
 					{footerActions}
 				</footer>
 			</section>
-			<aside className={s.panel + " " + layout.side}>{summary}</aside>
+			<aside className={layout.side}>
+				<section className={s.panel}>{summary}</section>
+				<section className={s.panel + " " + layout.actions} aria-label="Azioni">
+					<h2>Azioni</h2>
+					{actions || <span>Nessuna azione disponibile</span>}
+				</section>
+			</aside>
 		</div>
 	);
 }

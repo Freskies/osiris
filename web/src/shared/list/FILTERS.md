@@ -8,7 +8,7 @@ Nei filtri data, Invio apre il calendario e Tab passa da Data inizio a Data fine
 ```mermaid
 flowchart LR
 	A[Righe nel perimetro della ricerca] --> B[Tutti i filtri]
-	B --> C[Totale e pagina visibile]
+	B --> C[Totale e righe visibili]
 	A --> D[Filtri tranne quello di Città]
 	D --> E[Città disponibili nel popup]
 ```
@@ -26,9 +26,10 @@ rende di nuovo disponibili gli altri siti.
 Una chiave assente include tutti i valori. Un array vuoto esclude tutte le righe. La stringa vuota rappresenta una cella
 vuota. Se gli estremi sono invertiti rimane valido l’ultimo intervallo corretto.
 
-Per i cataloghi paginati `remote.options` riceve la chiave e gli altri filtri. L’API calcola i valori distinti
+Per le liste remote `remote.options` riceve la chiave e gli altri filtri. L’API calcola i valori distinti
 sull’intero insieme autorizzato prima della paginazione. Il contratto attuale delle tabelle accetta selezioni testuali.
-Per introdurre intervalli remoti occorre estendere insieme la richiesta e l’handler Go.
+La lista RDS accetta anche intervalli inclusivi per Righe e Consegna. Una consegna mancante non rientra in un
+intervallo attivo.
 
 Verifica [filters.spec.ts](../../../tests/filters.spec.ts) e [tables.spec.ts](../../../tests/tables.spec.ts) anche
 quando modifichi soltanto la resa di una cella.

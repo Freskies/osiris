@@ -13,11 +13,14 @@ Entrambi usano [CatalogPicker](../../shared/catalog/README.md). Il modulo salva 
 quando la ricerca viene annullata.
 
 Il cambio di catalogo crea uno stato nuovo. Intrastat riutilizza [Tabs](../../shared/tabs/README.md) per Export e Import
-e riporta l’offset a zero al cambio di direzione.
+e mantiene separati i risultati per direzione, ricerca e filtri con [useListPages](../../shared/list/useListPages.ts).
+Avvicinandoti al conteggio in
+fondo alla tabella carichi altre 25 righe. I blocchi restano in memoria finché la vista è attiva.
+Se la richiesta fallisce, Riprova conserva le righe già visibili.
 
 ```mermaid
 flowchart TD
-	Q[Ricerca, direzione e filtri] --> P[Pagina di 25 righe]
+	Q[Ricerca, direzione e filtri] --> P[Blocchi di 25 righe]
 	Q --> CSV[Esportazione a blocchi]
 	Q --> O[Escludi il filtro della colonna aperta]
 	O --> V[Valori distinti autorizzati]
@@ -26,7 +29,7 @@ flowchart TD
 ```
 
 La definizione delle colonne alimenta la lista e le intestazioni del CSV. Per i nominativi il file comprende anche i
-campi di dettaglio. `EntryDialog` gestisce inserimento e modifica, poi ricarica la pagina corrente.
+campi di dettaglio. `EntryDialog` gestisce inserimento e modifica, poi aggiorna i blocchi caricati.
 In Obsoleto dal, Invio apre il calendario e Tab passa al controllo successivo saltando l’icona.
 
 Con il modulo aperto la rotella scorre solo il modulo. Clic fuori, Esc e Annulla chiudono subito se i valori
@@ -35,12 +38,20 @@ La conferma usa lo stesso invio del pulsante Salva per mantenere i controlli sui
 
 Senza selezioni l’adattatore Simple REST riceve i parametri GET in `query`. Con selezioni la richiesta POST usa
 `/api/tables/{kind}/query`, parametri nell’URL e array di valori nel corpo. Il parametro `distinct` richiede al server i
-valori disponibili oltre la pagina visibile. Questo evita di perdere valori quando il risultato supera le 25 righe.
+valori disponibili oltre le righe caricate. Questo evita di perdere valori quando il risultato supera le 25 righe.
+
+## Cataloghi merce
+
+**Materiali SAP** e **Tipologie materiale** permettono di consultare, filtrare ed esportare i dati
+[importati dal backup](../../../../db/import-master-data.md) da SAPMATERIALI e Tabmercdog.
+Sono in sola lettura. La colonna Obsoleto distingue le tipologie storiche da quelle selezionabili in Merce.
+La [versione del menu](../../../../db/migrations/00015_customs_catalog_version.sql) cambia anche dopo un import.
 
 ## Gestire i menu RDS
 
 Usa Cerca tabella per trovare anche i cataloghi fuori dalla parte visibile del menu. Dopo il salvataggio,
-la schermata aggiorna la lista e invalida le letture RDS nella cache, incluse quelle di nominativi e contabilità.
+la schermata aggiorna la lista e invalida le letture RDS nella cache locale. Le altre sessioni rilevano la modifica
+al [controllo delle versioni dei menu](../rds/README.md#origine-dei-menu), anche con una pratica già aperta.
 
 | Tabella                                     | Come intervenire                                                                                                                          |
 |---------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------|

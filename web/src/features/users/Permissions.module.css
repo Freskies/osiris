@@ -1,0 +1,92 @@
+.panel {
+	max-width: 1000px;
+	overflow-wrap: anywhere;
+}
+
+.controls {
+	margin: 24px 0;
+	padding: 0;
+	border: 0;
+	min-width: 0;
+}
+
+.controls legend,
+.panel summary {
+	font-weight: 650;
+}
+
+.add,
+.actions,
+.role label {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.add {
+	margin: 12px 0;
+	flex-wrap: wrap;
+}
+
+.options {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+	gap: 12px;
+	padding: 8px 0;
+}
+
+.site {
+	grid-column: 1 / -1;
+	margin: 0;
+	padding: 6px 16px 10px;
+	min-width: 0;
+	border: 1px solid var(--line);
+	border-radius: 12px;
+}
+
+.site legend {
+	color: var(--blue);
+	padding: 0 6px;
+	font-size: 16px;
+}
+
+.role {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 165px;
+	align-items: center;
+	gap: 16px;
+	border-top: 1px solid var(--line);
+	padding: 13px 0;
+}
+
+.role small {
+	display: block;
+	margin: 4px 0 0 30px;
+	color: var(--muted);
+	font-size: 13px;
+}
+
+.role input {
+	inline-size: 1.2em;
+	block-size: 1.2em;
+	accent-color: var(--blue);
+}
+
+.actions {
+	margin-top: 16px;
+	flex-wrap: wrap;
+}
+
+.panel details {
+	background: #f5f7fb;
+	border-radius: 10px;
+	padding: 14px;
+	margin-bottom: 12px;
+}
+
+@media (max-width: 1000px) {
+	.role {
+		grid-template-columns: 1fr;
+		gap: 8px;
+	}
+}

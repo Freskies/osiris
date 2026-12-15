@@ -10,11 +10,13 @@ function caption (name: string, code: string) {
 	return [name, code && "(" + code.toUpperCase() + ")"].filter(Boolean).join(" ");
 }
 
-export function CountryField () {
+export function CountryField ({ origin }: { origin?: `lines.${number}` }) {
 	const { catalogs } = useContext(DraftContext);
 	const { watch, setValue, getValues } = useFormContext<Values>();
-	const [country, code, addressId] = watch(["country", "countryCode", "recipientAddressId"]);
-	if (addressId) {
+	const name = origin ? `${origin}.origin` as const : "country";
+	const codeName = origin ? `${origin}.originCode` as const : "countryCode";
+	const [country, code, addressId] = watch([name, codeName, "recipientAddressId"]);
+	if (!origin && addressId) {
 		return (
 			<label>
 				Nazione
@@ -29,8 +31,8 @@ export function CountryField () {
 	}));
 	return (
 		<CatalogPicker
-			name="country"
-			label="Nazione"
+			name={name}
+			label={origin ? "Paese di origine" : "Nazione"}
 			placeholder="Cerca nazione"
 			entries={countryOptions}
 			value={code || country}
@@ -38,9 +40,9 @@ export function CountryField () {
 			onSelect={(next) => {
 				const selected = catalogs.countries?.find((item) => item.code === next);
 				const dirty = { shouldDirty: true };
-				setValue("country", selected?.name ?? "", dirty);
-				setValue("countryCode", next, dirty);
-				if (!getValues("phone")) setValue("phoneCountry", phoneRegion(next), dirty);
+				setValue(name, selected?.name ?? "", dirty);
+				setValue(codeName, next, dirty);
+				if (!origin && !getValues("phone")) setValue("phoneCountry", phoneRegion(next), dirty);
 			}}
 		/>
 	);

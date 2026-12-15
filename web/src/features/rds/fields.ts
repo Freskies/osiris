@@ -61,28 +61,27 @@ export const commonFields = {
 } as const;
 export const lineFields = {
 	Identificazione: {
-		quantity: ["Quantità", "decimal"],
-		unit: ["UM", "unit"],
-		code: ["Codice materiale", "text"],
+		code: ["Codice materiale", "material"],
 		description: ["Descrizione materiale", "text"],
+		materialType: ["Tipologia materiale", "materialType"],
 		partNumber: ["Part Number", "text"],
 		serialNumber: ["Serial Number", "text"],
-		lot: ["Lotto / Batch", "text"],
-		materialType: ["Tipologia materiale", "text"],
+		lot: ["Batch", "text"],
 		originCode: ["Codice paese", "text"],
 		origin: ["Paese di origine", "text"],
-		partial: ["Informazioni parziali", "check"],
 	},
-	"Valore articolo": {
-		unitWeight: ["Peso netto unitario (kg)", "decimal"],
+	Dettaglio: {
+		quantity: ["Quantità", "decimal"],
+		unit: ["UM", "unit"],
+		unitWeight: ["Peso netto unitario", "decimal"],
 		unitValue: ["Valore unitario", "decimal"],
 	},
 	"Controlli e sicurezza": {
 		controlled: ["Export Controlled", "check"],
+		exportCode: ["Codice export", "text"],
 		article28: ["Ex Art. 28", "check"],
 		dualUse: ["Dual Use", "check"],
 		law185: ["Legge 185/90", "check"],
-		exportCode: ["Codice export", "text"],
 		classified: ["Classificazione sicurezza", "check"],
 		classification: ["Livello di sicurezza", "text"],
 	},

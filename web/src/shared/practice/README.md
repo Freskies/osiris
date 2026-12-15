@@ -1,6 +1,6 @@
 # Comporre una pratica
 
-Una pratica ha un solo modulo, un’intestazione con le azioni consentite, una sezione attiva, un riepilogo e lo stato di
+Una pratica ha un solo modulo, un’intestazione con la freccia di ritorno, una sezione attiva, un riepilogo, le azioni e lo stato di
 salvataggio. La pagina mantiene la bozza sopra le sezioni, così cambiare scheda può smontare i campi senza perderne i
 valori. [Practice.module.css](Practice.module.css) gestisce il comportamento dell’intestazione, il riepilogo laterale e
 la resa degli errori. I campi disabilitati e in sola lettura condividono uno sfondo grigio chiaro. Gli errori hanno
@@ -10,12 +10,12 @@ la precedenza e restano evidenziati in rosso.
 flowchart TD
 	Page[Pagina della pratica] --> Provider[FormProvider]
 	Provider --> Form[PracticeForm]
-	Form --> H[Titolo, stato, azioni e avvisi]
+	Form --> H[Freccia, titolo, stato e avvisi]
 	Form --> L[PracticeLayout]
 	L --> Tabs
 	Tabs --> Main[Dati principali]
 	Tabs --> Lines[Lista o dettaglio]
-	L --> S[Riepilogo]
+	L --> S[Riepilogo e pannello Azioni]
 	L --> F[Stato di salvataggio e azioni rapide]
 	Lines --> ListView
 ```
@@ -46,7 +46,7 @@ return (
 	<FormProvider {...methods}>
 		<PracticeForm title={record.number} status={record.status}
 		              subtitle="Pratica" backTo="/pratiche" editable={canEdit}
-		              busy={methods.formState.isSubmitting} onSave={methods.handleSubmit(save)}
+		              busy={methods.formState.isSubmitting} onSave={save}
 		              alerts={conflictMessage}>
 			<PracticeLayout tabs={tabs} active={section} onChange={select}
 			                dirty={methods.formState.isDirty} updatedAt={record.updatedAt}
@@ -60,10 +60,18 @@ return (
 );
 ```
 
-Per aggiungere un comando di intestazione passa `actions` a `PracticeForm`. Per un comando di sezione passa
+Per aggiungere un comando sotto il riepilogo passa `actions` a `PracticeForm`. Il contesto `PracticeActions` lo porta
+a `PracticeLayout` insieme a Salva bozza quando il modulo è modificabile e ha variazioni. Per un comando di sezione passa
 `footerActions` a `PracticeLayout`. Usa `type="button"` per i comandi secondari.
 
 ## Quando si salva
+
+Nei campi della pratica Invio non salva la bozza. Sulle caselle di controllo cambia la spunta una sola volta per
+pressione. Le date e i selettori gestiscono Invio prima del modulo. Per salvare usa Salva bozza o Ctrl/Cmd+S.
+
+La freccia torna a `backTo` oppure, se ci sono modifiche, apre una conferma. Esc lascia aperta la pratica.
+Per Salva ed esci, `onSave(returnTo)` riceve la destinazione. La pagina esegue `handleSubmit` e naviga solo dopo
+il salvataggio riuscito. Per un salvataggio normale `returnTo` è assente.
 
 La scorciatoia chiama `requestSubmit()` sullo stesso modulo del pulsante. La pagina legge gli ultimi valori, convalida i
 campi e invia la versione corrente. Dopo una risposta positiva riallinea il modulo alla risposta. Se la versione è

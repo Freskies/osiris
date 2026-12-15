@@ -6,6 +6,8 @@ import { Link } from "react-router";
 import { CalendarDays, ChevronLeft, ChevronRight, FileText, Plus } from "lucide-react";
 import s from "../../App.module.css";
 
+import { dataProvider } from "../../dataProvider";
+import { useListPages } from "../../shared/list/useListPages";
 import type { Directory, Row } from "../rds/types";
 
 const italian = (date: Date, options: Intl.DateTimeFormatOptions) =>
@@ -21,11 +23,13 @@ function shift (date: Date, days: number) {
 const filters = ["Le mie bozze", "Materiali", "Consegne oggi", "Da completare"];
 
 export function Desk ({
-								 directory: { sites, items },
+								 directory: { sites },
+								 locked,
 								 user,
 								 list,
 							 }: {
 	directory: Directory;
+	locked: boolean;
 	user: string;
 	list: boolean;
 }) {
@@ -33,8 +37,25 @@ export function Desk ({
 	const [day, select] = useState(today);
 	const [search, find] = useState("");
 	const [filter, choose] = useState(0);
-	const [offset, setOffset] = useState(0);
-	const mine = items.filter((item) => item.requester === user && item.status === "Bozza");
+	const listFilters = useColumnFilters();
+	const url = (offset: number, distinct = "") =>
+		"/api/rds/query?" + new URLSearchParams({ q: search, offset: String(offset), distinct });
+	const { data, rows, remote, retry } = useListPages(
+		["rds", list ? "list" : "desk", user, list ? search : "", list ? listFilters.values : null],
+		async (offset) => {
+			if (!list) {
+				const { data } = await dataProvider.custom!<{ items: Row[] }>({ url: "/api/desk", method: "get" });
+				return { items: data.items, total: data.items.length };
+			}
+			return (await dataProvider.custom!<{ items: Row[]; total: number }>({
+				url: url(offset),
+				method: "post",
+				payload: listFilters.values,
+			})).data;
+		},
+		!locked && sites.length > 0,
+	);
+	const mine = list ? [] : rows;
 	const groups = [
 		mine,
 		mine.filter((row) => row.materials),
@@ -43,15 +64,7 @@ export function Desk ({
 	];
 	const agenda = mine.filter((row) => row.delivery === dayKey(day));
 	const site = (row: Row) => sites.find((site) => site.id === row.siteId)?.name;
-	const listFilters = useColumnFilters();
-	const candidates = list
-		? items.filter((row) =>
-			[row.number, row.id, row.requester, row.recipient, site(row)]
-				.join(" ")
-				.toLowerCase()
-				.includes(search.toLowerCase()),
-		)
-		: groups[filter];
+	const candidates = list ? rows : groups[filter];
 	const fields: Column<Row>[] = [
 		{
 			key: "number",
@@ -131,10 +144,7 @@ export function Desk ({
 								<button
 									key={label}
 									aria-pressed={i === filter}
-									onClick={() => {
-										choose(i);
-										setOffset(0);
-									}}
+									onClick={() => choose(i)}
 								>
 									<span>{label}</span>
 									<strong>
@@ -168,10 +178,7 @@ export function Desk ({
 										aria-label="Cerca richieste"
 										placeholder="Cerca pratica, sito, destinatario o richiedente"
 										value={search}
-										onChange={(e) => {
-											find(e.target.value);
-											setOffset(0);
-										}}
+										onChange={(e) => find(e.target.value)}
 									/>
 								</div>
 							) : (
@@ -183,9 +190,17 @@ export function Desk ({
 								rowKey={(row) => row.id}
 								columns={fields}
 								filters={listFilters}
+								remote={list ? {
+									...remote,
+									options: (field, others) => ({
+										url: url(0, field),
+										method: "post",
+										config: { payload: others },
+									}),
+								} : undefined}
 								openRow
-								page={{ offset, size: 6, onChange: setOffset, unit: "richieste" }}
-								empty={
+								unit="richieste"
+								empty={retry ? null : !data ? <p>Caricamento…</p> :
 									<div className={s.empty}>
 										<FileText/>
 										<h3>{search || listFilters.active ? "Nessun risultato" : "Nessuna richiesta"}</h3>
@@ -197,6 +212,7 @@ export function Desk ({
 									</div>
 								}
 							/>
+							{retry && <button onClick={retry}>Caricamento non riuscito. Riprova</button>}
 						</section>
 						{!list && (
 							<section className={s.box}>

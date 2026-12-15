@@ -1,123 +1,150 @@
-import { ListView } from "../../shared/list/ListView";
+import { Settings2, UserPlus } from "lucide-react";
 import { useCustom } from "@refinedev/core";
 import { type FormEvent, useState } from "react";
 import { dataProvider } from "../../dataProvider";
+import { useColumnFilters } from "../../shared/list/useColumnFilters";
+import { ListView } from "../../shared/list/ListView";
+import { Permissions, roleNames } from "./Permissions";
 import styles from "../../App.module.css";
+import s from "./UserManagement.module.css";
 
-type Group = { id: number; name: string };
-type User = { username: string; groups: string };
+type User = { username: string; isAdmin: boolean; roles: string[]; sites: string };
 
-const usersURL = "/api/users";
-const groupsURL = "/api/user-groups";
-
-export function UserManagement () {
-	const users = useCustom<User[]>({ url: usersURL, method: "get", queryOptions: { retry: false } });
-	const groups = useCustom<Group[]>({ url: groupsURL, method: "get", queryOptions: { retry: false } });
-	const userList = users.query.data?.data;
-	const groupList = groups.query.data?.data;
+export function UserManagement ({ refresh }: { refresh: () => void }) {
+	const filters = useColumnFilters();
+	const [creating, setCreating] = useState(false);
+	const [selected, setSelected] = useState<string>();
 	const [pending, setPending] = useState(false);
 	const [error, setError] = useState("");
 	const [notice, setNotice] = useState("");
+	const { query: users } = useCustom<User[]>({
+		url: "/api/users", method: "get", queryOptions: { retry: false },
+	});
 
-	async function save (event: FormEvent<HTMLFormElement>, kind: "user" | "group") {
+	async function create (event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
-		const form = event.currentTarget;
-		const values = new FormData(form);
-		const isUser = kind === "user";
-		const groupIds = values.getAll("groups").map(Number);
-		setNotice("");
-		setError("");
-		if (isUser && groupIds.length === 0) {
-			setError("Seleziona almeno un gruppo.");
-			form.querySelector<HTMLInputElement>('input[name="groups"]')?.focus();
-			return;
-		}
+		if (pending) return;
+		const values = new FormData(event.currentTarget);
+		const username = String(values.get("username")).trim();
 		setPending(true);
+		setError("");
 		try {
 			await dataProvider.custom!({
-				url: isUser ? usersURL : groupsURL,
+				url: "/api/users",
 				method: "post",
-				payload: isUser
-					? { username: values.get("username"), password: values.get("password"), groupIds }
-					: { name: values.get("name") },
+				payload: {
+					username,
+					password: values.get("password"),
+					isAdmin: values.has("admin"),
+				},
 			});
-			form.reset();
-			setNotice(isUser ? "Utente creato." : "Gruppo creato.");
-			await (isUser ? users : groups).query.refetch();
+			setNotice("Utente creato.");
+			setSelected(username);
+			setCreating(false);
+			void users.refetch();
 		} catch (failure) {
 			const status = (failure as { statusCode?: number }).statusCode;
 			if (status === 409) {
-				setError(isUser ? "Nome utente già in uso." : "Nome del gruppo già in uso.");
-			} else if (status === 400) {
-				setError("Controlla i valori inseriti e i gruppi selezionati.");
+				setError("Nome utente già in uso.");
 			} else {
-				setError("Salvataggio non riuscito. Riprova.");
+				setError("Creazione non riuscita. Controlla i dati e riprova.");
 			}
 		} finally {
 			setPending(false);
 		}
 	}
 
+	if (selected) {
+		return (
+			<>
+				<h1>Gestione utenti</h1>
+				{notice && <p role="status">{notice}</p>}
+				<Permissions
+					username={selected}
+					close={() => {
+						setNotice("");
+						setSelected(undefined);
+					}}
+					refresh={() => {
+						setNotice("");
+						void users.refetch();
+						refresh();
+					}}
+				/>
+			</>
+		);
+	}
+
+	if (creating) {
+		return (
+			<>
+				<h1 id="new-user">Nuovo utente</h1>
+				<p className={s.intro}>Dopo la creazione potrai assegnare ruoli, competenze e sedi dell’ufficio.</p>
+				<form method="post" aria-labelledby="new-user" onSubmit={create}>
+					<label htmlFor="new-username">Nome utente</label>
+					<input
+						id="new-username"
+						autoFocus
+						name="username"
+						autoComplete="section-newuser username"
+						autoCapitalize="none"
+						autoCorrect="off"
+						spellCheck={false}
+						required
+						maxLength={128}
+					/>
+					<label htmlFor="new-password">Password (almeno 8 caratteri)</label>
+					<input
+						id="new-password"
+						name="password"
+						type="password"
+						autoComplete="section-newuser new-password"
+						required
+						minLength={8}
+						maxLength={1024}
+					/>
+					<label className={s.admin}>
+						<input type="checkbox" name="admin" disabled={pending}/>
+						Amministratore
+					</label>
+					<p className={s.hint}>Consente di gestire utenti e tabelle.</p>
+					{error && <p role="alert">{error}</p>}
+					<button type="submit" disabled={pending}>Crea utente e assegna ruoli</button>
+				</form>
+				<button type="button" disabled={pending} onClick={() => setCreating(false)}>Annulla</button>
+			</>
+		);
+	}
+
 	return (
 		<>
-			<h2 id="new-user">Nuovo utente</h2>
-			<form method="post" aria-labelledby="new-user" onSubmit={(event) => void save(event, "user")}>
-				<label htmlFor="new-username">Nome utente</label>
-				<input
-					id="new-username"
-					name="username"
-					autoComplete="section-newuser username"
-					autoCapitalize="none"
-					autoCorrect="off"
-					spellCheck={false}
-					required
-					maxLength={128}
-				/>
-				<label htmlFor="new-password">Password (almeno 8 caratteri)</label>
-				<input
-					id="new-password"
-					name="password"
-					type="password"
-					autoComplete="section-newuser new-password"
-					required
-					minLength={8}
-					maxLength={1024}
-				/>
-				<fieldset className={styles.groups}>
-					<legend>Gruppi (almeno uno)</legend>
-					{groups.query.isPending && <p>Caricamento…</p>}
-					{groups.query.isError && <p role="alert">Impossibile caricare i gruppi.</p>}
-					{groupList?.map((group) => (
-						<label key={group.id}>
-							<input type="checkbox" name="groups" value={group.id}/> {group.name}
-						</label>
-					))}
-				</fieldset>
-				<button type="submit" disabled={pending || !groupList}>
-					Crea utente
+			<div className={s.heading}>
+				<h1>Gestione utenti</h1>
+				<button className={styles.primary} onClick={() => {
+					setError("");
+					setCreating(true);
+				}}>
+					<UserPlus/> Aggiungi utente
 				</button>
-			</form>
-			<h2 id="new-group">Nuovo gruppo</h2>
-			<form method="post" aria-labelledby="new-group" onSubmit={(event) => void save(event, "group")}>
-				<label htmlFor="group-name">Nome del gruppo</label>
-				<input id="group-name" name="name" required maxLength={100}/>
-				<button type="submit" disabled={pending}>
-					Crea gruppo
-				</button>
-			</form>
-			{notice && <p role="status">{notice}</p>}
-			{error && <p role="alert">{error}</p>}
-			<h2>Utenti registrati</h2>
-			{users.query.isPending && <p>Caricamento…</p>}
-			{users.query.isError && <p role="alert">Impossibile caricare gli utenti.</p>}
-			{userList && (
+			</div>
+			{users.isPending && <p>Caricamento…</p>}
+			{users.isError && <p role="alert">Impossibile caricare gli utenti.</p>}
+			{users.data && (
 				<ListView
 					label="Utenti registrati"
-					rows={userList}
+					rows={users.data.data}
+					filters={filters}
 					rowKey={(user) => user.username}
+					actions={({ username }) => (
+						<button aria-label={"Permessi di " + username} onClick={() => setSelected(username)}>
+							<Settings2/>
+						</button>
+					)}
 					columns={[
-						{ key: "username", label: "Nome utente", width: 150, value: (user) => user.username },
-						{ key: "groups", label: "Gruppi", width: 150, value: (user) => user.groups || "Nessuno" },
+						{ key: "username", label: "Nome utente", kind: "text", width: 180, value: (u) => u.username },
+						{ key: "isAdmin", label: "Amministratore", kind: "text", width: 160, value: (u) => u.isAdmin ? "Sì" : "No" },
+						{ key: "roles", label: "Ruoli", kind: "text", width: 260, value: (item) => roleNames(item.roles) },
+						{ key: "sites", label: "Sedi ufficio", kind: "text", width: 260, value: (u) => u.sites || "—" },
 					]}
 				/>
 			)}

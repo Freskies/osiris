@@ -1,4 +1,6 @@
+import { selectMaterial } from "./selectMaterial";
 import { test, expect } from "@playwright/test";
+import { saveDraft } from "./saveDraft";
 
 test("draft highlights the failing detail and shows quantities with their units", async ({ page }) => {
 	test.skip(!process.env.DRAFT_TEST_URL, "Requires an isolated test server");
@@ -14,20 +16,20 @@ test("draft highlights the failing detail and shows quantities with their units"
 	await page.getByLabel("Causale", { exact: true }).press("Enter");
 	await click("Aggiungi merce");
 	await expect(page.getByRole("heading", { name: "Materiale 1" })).toHaveCount(0);
-	const quantity = page.getByLabel("Quantità 1", { exact: true });
-	const unit = page.getByRole("combobox", { name: "UM 1", exact: true });
+	const quantity = page.getByLabel("Quantità", { exact: true });
+	const unit = page.getByRole("combobox", { name: "UM", exact: true });
 	await expect(unit).toHaveValue(/^NR/);
 	await quantity.fill("3");
-	await page.getByLabel("Codice materiale 1").fill("A001");
+	await selectMaterial(page, "A001");
 	await click("Torna alla lista");
 	await expect(page.getByRole("columnheader", { name: "UM", exact: true })).toHaveCount(0);
 	await expect(page.locator("tbody tr").first().locator("td").first()).toHaveText("3");
 	await click("Aggiungi merce");
-	await page.getByLabel("Quantità 2").fill("2,5");
-	await page.getByRole("combobox", { name: "UM 2", exact: true }).fill("kg");
-	await page.getByRole("combobox", { name: "UM 2", exact: true }).press("Enter");
-	await page.getByLabel("Codice materiale 2").fill("B002");
-	const weight = page.getByLabel("Peso netto unitario (kg) 2");
+	await page.getByLabel("Quantità").fill("2,5");
+	await page.getByRole("combobox", { name: "UM", exact: true }).fill("kg");
+	await page.getByRole("combobox", { name: "UM", exact: true }).press("Enter");
+	await selectMaterial(page, "B002", "kg");
+	const weight = page.getByLabel("Peso netto unitario");
 	await weight.fill("abc");
 	await page.getByRole("tab", { name: "Dati principali", exact: true }).click();
 	await click("Salva bozza");
@@ -35,13 +37,16 @@ test("draft highlights the failing detail and shows quantities with their units"
 	await expect(weight).toHaveAttribute("aria-invalid", "true");
 	await expect(weight).toBeFocused();
 	await weight.fill("1");
+	const price = page.getByLabel("Valore unitario", { exact: true });
+	await price.fill("12,40");
 	await expect(weight).not.toHaveAttribute("aria-invalid", "true");
-	await click("Salva bozza");
-	await expect(page.getByText(/Versione 1$/)).toBeVisible();
+	await saveDraft(page, 1, () => click("Salva bozza"));
 	await page.reload();
 	await page.getByRole("tab", { name: "Merce (2)", exact: true }).click();
 	await expect(page.locator("tbody tr").last().locator("td").first()).toHaveText("2,5 kg");
 	await click("B002");
+	await expect(price).toHaveValue("12,40");
+	await expect(page.getByRole("textbox", { name: "Valore totale", exact: true })).toHaveValue("31");
 	await expect(page.getByText("Inserito da", { exact: true })).toHaveCount(2);
 	await expect(page.locator("dd").filter({ hasText: "admin" })).toHaveCount(4);
 	await expect(page.locator("dd").filter({ hasText: "—" })).toHaveCount(0);
@@ -49,8 +54,7 @@ test("draft highlights the failing detail and shows quantities with their units"
 	await expect(page.getByLabel("Completamento (%)")).toHaveCount(0);
 	await page.getByLabel("Causale", { exact: true }).fill("imballato");
 	await page.getByLabel("Causale", { exact: true }).press("Enter");
-	await page.keyboard.press("Control+s");
-	await expect(page.getByText(/Versione 2$/)).toBeVisible();
+	await saveDraft(page, 2, () => page.keyboard.press("Control+s"));
 	await page.reload();
 	await expect(page.getByLabel("Causale", { exact: true })).toHaveValue("RESO IMBALLATO");
 });

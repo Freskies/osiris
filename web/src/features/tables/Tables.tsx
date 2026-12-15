@@ -2,19 +2,20 @@ import { CatalogPicker } from "../../shared/catalog/CatalogPicker";
 import { ListView, type Column } from "../../shared/list/ListView";
 import { useColumnFilters } from "../../shared/list/useColumnFilters";
 import { Tabs } from "../../shared/tabs/Tabs";
+import { useListPages } from "../../shared/list/useListPages";
 import { useQueryClient } from "@tanstack/react-query";
 import { getCountryCallingCode, isSupportedCountry, type CountryCode } from "libphonenumber-js/max";
-import { useCustom } from "@refinedev/core";
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import {
 	ArrowRightLeft,
 	BookUser,
+	Boxes,
+	Tags,
 	ChevronRight,
 	CircleCheck,
 	Download,
 	Globe,
-	History as HistoryIcon,
 	ListChecks,
 	MapPin,
 	BriefcaseBusiness,
@@ -45,6 +46,7 @@ const catalogs = [
 	["pairs", "CIG e CUP", "Nuovo collegamento", Link2],
 	["projects", "Commesse", "Nuova commessa", BriefcaseBusiness],
 	["incoterms", "Incoterms", "Nuovo Incoterm", Handshake],
+	["materials", "Materiali SAP", "", Boxes],
 	defaultCatalog,
 	["countries", "Paesi", "Nuovo paese", Globe],
 	["porto", "Porto", "Nuovo porto", Ship],
@@ -54,6 +56,7 @@ const catalogs = [
 	["addresses", "Sedi destinatari", "Nuova sede", MapPin],
 	["sites", "Siti", "", Warehouse],
 	["causes", "Tipi causali", "Nuova causale", ListChecks],
+	["customs_codes", "Tipologie materiale", "", Tags],
 	["kinds", "Tipologie spedizione", "Nuova tipologia spedizione", Truck],
 	["units", "Unità di misura", "Nuova unità di misura", Ruler],
 	["currencies", "Valute", "Nuova valuta", Coins],
@@ -194,7 +197,6 @@ function CatalogView ({ catalog: [kind, title, createLabel], create }: {
 	const intra = kind === "intrastat";
 	const parties = kind === "parties";
 	const [direction, switchTo] = useState(intra ? "Export" : "");
-	const [offset, setOffset] = useState(0);
 	const filters = useColumnFilters();
 	const [q, search] = useState("");
 	const [editing, edit] = useState<Row>();
@@ -215,14 +217,10 @@ function CatalogView ({ catalog: [kind, title, createLabel], create }: {
 			: { url: base, method: "get" as const, query: params };
 	}
 
-	const { url, method, ...config } = pageRequest(offset);
-	const { query } = useCustom<Page>({
-		url,
-		method,
-		config,
-		queryOptions: { retry: false, placeholderData: (previous) => previous },
-	});
-	const data = query.data?.data;
+	const { data, rows, remote, retry, refetch } = useListPages(
+		["tables", kind, direction, q, filters.values],
+		async (offset) => (await dataProvider.custom!<Page>(pageRequest(offset))).data,
+	);
 
 	function field (key: string, label: string, width: number): Column<Row> {
 		return { key, label, width, value: (row) => row[key] };
@@ -247,6 +245,12 @@ function CatalogView ({ catalog: [kind, title, createLabel], create }: {
 	}
 
 	const fields = columnsForCatalog();
+	if (kind === "materials") fields.push(field("source_unit", "UM SAP", 115), field("status", "Stato", 105));
+	if (kind === "customs_codes") fields.push({
+		...field("obsolete", "Obsoleto", 110),
+		optionLabel: (value) => value === "true" ? "Sì" : "No",
+		render: (row) => row.obsolete ? "Sì" : "No",
+	});
 	if (kind === "phones") fields.push(field("prefix", "Prefisso", 115));
 	if (kind === "projects") fields.push(field("program", "Programma", 150));
 	if (accounting) fields.push({
@@ -298,13 +302,12 @@ function CatalogView ({ catalog: [kind, title, createLabel], create }: {
 		<div className={s.scroll}>
 			<ListView
 				label={title}
-				rows={data?.items ?? []}
+				rows={rows}
 				rowKey={(row) => String(row.code)}
 				columns={fields}
 				filters={filters}
 				remote={{
-					total: data?.total ?? 0,
-					busy: query.isFetching,
+					...remote,
 					options: (distinct, selections) => {
 						const params = { direction, q, distinct };
 						return Object.keys(selections).length
@@ -316,7 +319,7 @@ function CatalogView ({ catalog: [kind, title, createLabel], create }: {
 							: { url: base, method: "get", config: { query: params } };
 					},
 				}}
-				actions={(row) => (
+				actions={kind === "materials" || kind === "customs_codes" ? undefined : (row) => (
 					<button
 						className={s.edit}
 						disabled={row.can_edit === false}
@@ -326,32 +329,14 @@ function CatalogView ({ catalog: [kind, title, createLabel], create }: {
 						<SquarePen/>
 					</button>
 				)}
-				empty={
-					query.isError ? (
-						<button onClick={() => void query.refetch()}>Caricamento non riuscito. Riprova</button>
-					) : !data ? (
-						<p>Caricamento…</p>
-					) : (
-						<p>Nessun risultato.</p>
-					)
-				}
-				page={{
-					offset,
-					size: 25,
-					onChange: setOffset,
-					unit: !intra
-						? "risultati"
-						: direction === "Export"
-							? "tipologie di esportazione"
-							: "tipologie di importazione",
-					actions: (
-						<button disabled>
-							<HistoryIcon/>
-							Apri registro
-						</button>
-					),
-				}}
+				empty={retry ? null : !data ? <p>Caricamento…</p> : undefined}
+				unit={!intra
+					? "risultati"
+					: direction === "Export"
+						? "tipologie di esportazione"
+						: "tipologie di importazione"}
 			/>
+			{retry && <button onClick={retry}>Caricamento non riuscito. Riprova</button>}
 		</div>
 	);
 	return (
@@ -362,7 +347,7 @@ function CatalogView ({ catalog: [kind, title, createLabel], create }: {
 					{data && <b>{intra ? (data.counts?.Export ?? 0) + (data.counts?.Import ?? 0) : data.total}</b>}
 					<button
 						className={app.outline}
-						disabled={!data?.total || exporting || query.isPlaceholderData}
+						disabled={!data?.total || exporting}
 						onClick={exportRows}
 					>
 						<Download/>
@@ -376,10 +361,7 @@ function CatalogView ({ catalog: [kind, title, createLabel], create }: {
 							aria-label="Cerca nei dati"
 							placeholder="Cerca nei dati…"
 							value={q}
-							onChange={(e) => {
-								search(e.target.value);
-								setOffset(0);
-							}}
+							onChange={(e) => search(e.target.value)}
 						/>
 					</div>
 				)}
@@ -389,10 +371,7 @@ function CatalogView ({ catalog: [kind, title, createLabel], create }: {
 						label="Direzione Intrastat"
 						active={direction}
 						items={["Export", "Import"].map((id) => ({ id, label: id, count: data?.counts?.[id] ?? 0 }))}
-						onChange={(id) => {
-							switchTo(id);
-							setOffset(0);
-						}}
+						onChange={(id) => switchTo(id)}
 					>
 						{list}
 					</Tabs>
@@ -411,7 +390,7 @@ function CatalogView ({ catalog: [kind, title, createLabel], create }: {
 					close={() => edit(undefined)}
 					saved={() => {
 						edit(undefined);
-						void query.refetch();
+						void refetch();
 						void client.invalidateQueries({ queryKey: ["rds"] });
 					}}
 				/>

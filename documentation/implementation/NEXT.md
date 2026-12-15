@@ -4,6 +4,9 @@
 
 Planning review is complete. The remaining work depends on the operator's answers; do not choose behavior by inference.
 
+For the user panel, review [P1–P3](PERMESSI-UTENTI.md) with the operator before implementing S1, S4 and S7.
+Record the answers there and reconcile named assignments with D05.
+
 1. Reconcile D03: the accepted answer says one site per RDS and multiple RDSs, while the latest operating-workflow note
 	says an RDS can draw from multiple sites. This governs reservation, dispatch deduction/release, partial fulfilment
 	and EX source scope.

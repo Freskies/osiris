@@ -47,3 +47,9 @@ is waiting for D03, D07–D09 and Q01–Q03. Documentation review only; no imple
 
 After each session, add the completed planning task, changed paths, verification performed and blockers. Use the actual
 date and time for unattended runs.
+
+## 2026-12-15 · User permissions
+
+Added [the user panel plan](PERMESSI-UTENTI.md) and linked the next review in NEXT.md. Checked migrations
+00001–00003 and the RDS read/write and division checks in Go against S1, S4, S7, D01 and D05. Walked through
+Rome ownership, two support sites and a single DDC denial. P1–P3 remain open. Documentation review only.

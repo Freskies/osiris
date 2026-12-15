@@ -76,3 +76,51 @@
 .editor :is(input, select, textarea) {
 	scroll-margin-top: 155px;
 }
+
+.form > header > button {
+	padding: 9px;
+}
+
+.form > header > div {
+	flex: 1;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.side {
+	display: grid;
+	align-self: start;
+	gap: 20px;
+}
+
+.actions {
+	display: grid;
+	gap: 12px;
+}
+
+.actions button svg {
+	color: inherit;
+}
+
+.actions span {
+	color: var(--muted);
+}
+
+.confirmation {
+	border: none;
+	border-radius: 16px;
+	padding: 24px;
+	color: inherit;
+}
+
+.confirmation::backdrop {
+	background: #14224166;
+}
+
+.confirmation > div {
+	margin-top: 20px;
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: 10px;
+}

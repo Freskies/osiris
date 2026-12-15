@@ -7,6 +7,7 @@ import type { Catalogs, Row, Site, Unit } from "./types";
 import { PartyPicker, type PartyField } from "./PartyPicker";
 import type { CountryCode } from "libphonenumber-js/max";
 import { contactErrors, phoneFields } from "./contacts";
+import { MaterialPicker } from "./MaterialPicker";
 import { CountryField, PhoneField } from "./RecipientFields";
 import { CatalogPicker, type Entry } from "../../shared/catalog/CatalogPicker";
 import s from "./Shipment.module.css";
@@ -154,6 +155,81 @@ export function Audit ({ data }: { data?: AuditData }) {
 	);
 }
 
+function MaterialDetail ({ path }: { path: `lines.${number}` }) {
+	const { units, issue } = useContext(DraftContext);
+	const { watch, register, setValue } = useFormContext<Values>();
+	const { quantity, unit, unitWeight, unitValue } = watch(path);
+	const currency = watch("currency") || emptyHeader.currency;
+	const money = currency === "EUR" ? "€" : currency;
+	const fields = lineFields.Dettaglio;
+	const unitName = `${path}.unit` as const;
+	const error = Object.keys(fields).some((key) => issue?.name === path + "." + key) ? issue : undefined;
+
+	function decimal (key: "quantity" | "unitWeight" | "unitValue") {
+		const name = `${path}.${key}` as const;
+		return (
+			<input
+				{...register(name)}
+				inputMode="decimal"
+				aria-label={fields[key][0]}
+				aria-invalid={error?.name === name || undefined}
+				aria-describedby={error?.name === name ? "field-error" : undefined}
+			/>
+		);
+	}
+
+	function measure (label: string, suffix: string, input: React.ReactNode) {
+		return (
+			<label>
+				{label}
+				<span className={s.measure}>
+					{input}
+					<span aria-hidden="true">{suffix}</span>
+				</span>
+			</label>
+		);
+	}
+
+	return (
+		<>
+			<div className={s.quantity}>
+				<label>
+					{fields.quantity[0]}
+					{decimal("quantity")}
+				</label>
+				<CatalogPicker
+					name={unitName}
+					label={fields.unit[0]}
+					hideLabel
+					clearable={false}
+					entries={units.map(({ code, label }) => ({ code, label: code, description: label }))}
+					value={unit}
+					invalid={error?.name === unitName}
+					onSelect={(code) => setValue(unitName, code, { shouldDirty: true })}
+				/>
+			</div>
+			{measure(fields.unitWeight[0], "kg", decimal("unitWeight"))}
+			{measure("Peso netto totale", "kg", <input readOnly value={display(product(unitWeight, quantity))}/>)}
+			{measure(fields.unitValue[0], money, decimal("unitValue"))}
+			{measure("Valore totale", money, <input readOnly value={display(product(unitValue, quantity))}/>)}
+			{error && <span className={s.fieldError} id="field-error">{error.message}</span>}
+		</>
+	);
+}
+
+const pairedFields: Record<string, string> = {
+	inspection: "inspectionNotes",
+	controlled: "exportCode",
+	classified: "classification",
+	cold: "temperature",
+	lift: "liftNotes",
+	dangerous: "dangerousWeight",
+	xray: "xrayNotes",
+	asset: "capex",
+	stackable: "stackNotes",
+	shock: "shockNotes",
+};
+
 export function GroupsForm ({
 	                            groups,
 	                            prefix = "",
@@ -165,7 +241,7 @@ export function GroupsForm ({
 	sites?: Site[];
 	index?: number;
 }) {
-	const { catalogs, units, issue } = useContext(DraftContext);
+	const { catalogs, issue } = useContext(DraftContext);
 	const { register, watch, setValue } = useFormContext<Values>();
 	const options: Record<string, Entry[]> = {
 		incoterms: (catalogs.incoterms ?? []).map(({ code, name }) => ({ code, description: name })),
@@ -173,7 +249,7 @@ export function GroupsForm ({
 		porto: (catalogs.porto ?? []).map(({ code, name }) => ({ code, label: name })),
 		kind: (catalogs.kinds ?? []).map(({ code, name }) => ({ code, label: name })),
 		choice: (catalogs.choices ?? []).map(({ code, name }) => ({ code, label: name })),
-		unit: units.map(({ code, label }) => ({ code, description: label })),
+		materialType: (catalogs.materialTypes ?? []).map(({ code, name }) => ({ code, description: name })),
 		site: sites.map((site) => ({ code: site.id, label: site.name, keywords: site.code })),
 	};
 	const errors = groups.Destinatario ? contactErrors(watch()) : undefined;
@@ -183,23 +259,76 @@ export function GroupsForm ({
 				<fieldset key={title} className={s.section}>
 					<legend>{title}</legend>
 					<div className={s.grid}>
-						{Object.entries(group).map(([key, [label, type]]) => {
+						{group === lineFields.Dettaglio ? (
+							<MaterialDetail path={prefix.slice(0, -1) as `lines.${number}`}/>
+						) : Object.entries(group).map(([key, [label, type]]) => {
 							const name = (prefix + key) as FieldPath<Values>;
-							if (key === "inspectionNotes") return null;
-							if (key === "inspection") {
+							if (Object.values(pairedFields).includes(key) || key === "originCode") return null;
+							if (key === "origin") {
+								return <CountryField key={name} origin={prefix.slice(0, -1) as `lines.${number}`}/>;
+							}
+							if (type === "material") {
 								return (
-									<div key={key} className={s.inspectionRow}>
-										<label className={s.check}>
-											<input type="checkbox" {...register("inspection")} />
-											{label}
-										</label>
+									<MaterialPicker
+										key={name}
+										name={name}
+										label={label}
+										value={String(watch(name) || "")}
+										onSelect={(material) => {
+											const dirty = { shouldDirty: true };
+											setValue(name, material?.code ?? "", dirty);
+											if (!material) return;
+											setValue((prefix + "description") as FieldPath<Values>, material.description, dirty);
+											if (material.unit) setValue((prefix + "unit") as FieldPath<Values>, material.unit, dirty);
+										}}
+									/>
+								);
+							}
+							const detail = pairedFields[key];
+							if (detail) {
+								const detailName = (prefix + detail) as FieldPath<Values>;
+								const [hint, kind] = group[detail];
+								const invalid = issue?.name === detailName;
+								const value = watch(name);
+								const clearDetail = () => setValue(detailName, "", { shouldDirty: true });
+								return (
+									<div key={name} className={s.pairedRow} role="group" aria-label={label + " e " + hint}>
+										{type === "check" ? (
+											<label className={s.check}>
+												<input
+													type="checkbox"
+													{...register(name, {
+														onChange: (event) => {
+															if (!event.target.checked) clearDetail();
+														},
+													})}
+												/>
+												{label}
+											</label>
+										) : (
+											<CatalogPicker
+												name={name}
+												label={label}
+												placeholder="Seleziona"
+												entries={options.choice}
+												value={String(value || "")}
+												onSelect={(code) => {
+													setValue(name, code, { shouldDirty: true });
+													if (code === "No") clearDetail();
+												}}
+											/>
+										)}
 										<input
 											type="text"
-											{...register("inspectionNotes")}
-											disabled={!watch("inspection")}
-											aria-label={group.inspectionNotes[0]}
-											placeholder={group.inspectionNotes[0]}
+											{...register(detailName)}
+											disabled={type === "check" ? !value : value === "No"}
+											aria-label={hint}
+											placeholder={hint}
+											inputMode={kind === "decimal" ? "decimal" : undefined}
+											aria-invalid={invalid || undefined}
+											aria-describedby={invalid ? "field-error" : undefined}
 										/>
+										{invalid && <span className={s.fieldError} id="field-error">{issue.message}</span>}
 									</div>
 								);
 							}
@@ -224,7 +353,7 @@ export function GroupsForm ({
 										value={String(watch(name) || (type === "currency" ? watch("currencyName") : ""))}
 										description={description && watch(description)}
 										invalid={invalid}
-										clearable={type !== "unit" && type !== "currency"}
+										clearable={type !== "currency"}
 										onSelect={(code) => {
 											setValue(name, code, { shouldDirty: true });
 											if (description) {

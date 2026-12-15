@@ -1,4 +1,26 @@
-import { expect, test } from "@playwright/test";
+import { selectMaterial } from "./selectMaterial";
+import { expect, test, type Route } from "@playwright/test";
+import type { Filter } from "../src/shared/list/useColumnFilters";
+
+function rdsQuery (route: Route, rows: { requester: string; materials: number; delivery?: string; status: string }[]) {
+	const params = new URL(route.request().url()).searchParams;
+	const filters: Record<string, Filter> = route.request().postDataJSON();
+	const matches = rows.filter((row) => {
+		if (!row.requester.includes(params.get("q") ?? "")) return false;
+		if (Array.isArray(filters.requester) && !filters.requester.includes(row.requester)) return false;
+		const { materials, delivery } = filters;
+		if (materials && !Array.isArray(materials) && (
+			(materials.min && row.materials < Number(materials.min.replace(",", "."))) ||
+			(materials.max && row.materials > Number(materials.max.replace(",", ".")))
+		)) return false;
+		return !delivery || Array.isArray(delivery) || (row.delivery &&
+			(!delivery.min || row.delivery >= delivery.min) && (!delivery.max || row.delivery <= delivery.max));
+	});
+	const field = params.get("distinct");
+	if (field) return route.fulfill({ json: { options: matches.map((row) => field === "status" ? row.status : row.requester) } });
+	const offset = Number(params.get("offset"));
+	return route.fulfill({ json: { items: matches.slice(offset, offset + 25), total: matches.length } });
+}
 
 test("Filtri per valori, numeri e date", async ({ page }) => {
 	const base = process.env.FILTER_TEST_URL;
@@ -24,6 +46,7 @@ test("Filtri per valori, numeri e date", async ({ page }) => {
 					expiresAt: Date.now() / 1000 + 600,
 				},
 			});
+		if (url.pathname === "/api/rds/query") return rdsQuery(route, items);
 		if (url.searchParams.get("distinct") === "code")
 			return route.fulfill({
 				json: { options: Array.from({ length: 150 }, (_, n) => String(n).padStart(3, "0")) },
@@ -132,8 +155,8 @@ test("Filtri per valori, numeri e date", async ({ page }) => {
 	await page.getByLabel("Sito", { exact: true }).press("Enter");
 	for (const i of [1, 2]) {
 		await button("Aggiungi merce").click();
-		await page.getByLabel("Codice materiale " + i).fill("DEMO" + i);
-		await page.getByLabel("Quantità " + i, { exact: true }).fill(i + ",25");
+		await selectMaterial(page, "DEMO" + i);
+		await page.getByLabel("Quantità", { exact: true }).fill(i + ",25");
 		await button("Torna alla lista").click();
 	}
 	await button("Quantità").click();
@@ -143,7 +166,7 @@ test("Filtri per valori, numeri e date", async ({ page }) => {
 	await expect(rows).toHaveCount(1);
 	await expect(panel).toBeVisible();
 	await button("Materiale").click();
-	await expect(panel.locator("label span")).toHaveText(["DEMO2"]);
+	await expect(panel.locator("label span")).toHaveText(["DEMO2 Ricambio"]);
 	await button("Materiale").click();
 	const materials = page.getByRole("tab", { name: "Merce (2)" });
 	await materials.focus();
@@ -154,38 +177,103 @@ test("Filtri per valori, numeri e date", async ({ page }) => {
 	await materials.click();
 	await expect(rows).toHaveCount(1);
 	await button("DEMO2").click();
-	await expect(page.getByLabel("Quantità 2", { exact: true })).toHaveValue("2,25");
+	await expect(page.getByLabel("Quantità", { exact: true })).toHaveValue("2,25");
 });
 
-test("La lista filtra prima della paginazione e torna alla prima pagina", async ({ page }) => {
+test("La lista RDS carica a blocchi e filtra anche le richieste non caricate", async ({ page }) => {
 	const base = process.env.FILTER_TEST_URL;
 	test.skip(!base, "Richiede il frontend di prova");
-	const items = Array.from({ length: 8 }, (_, index) => ({
+	const items = Array.from({ length: 51 }, (_, index) => ({
 		id: String(index),
 		number: "R-" + index,
 		self: "/rds/" + index,
 		siteId: "A",
 		status: "Bozza",
 		materials: 1,
-		requester: index === 7 ? "Anna" : "Luca",
+		requester: index === 50 ? "Anna" : "Luca",
 	}));
-	await page.route("**/api/**", (route) =>
-		route.fulfill({
-			json: new URL(route.request().url()).pathname === "/api/session"
+	await page.route("**/api/**", (route) => {
+		const path = new URL(route.request().url()).pathname;
+		if (path === "/api/rds/query") return rdsQuery(route, items);
+		return route.fulfill({
+			json: path === "/api/session"
 				? { authenticated: true, username: "admin", expiresAt: Date.now() / 1000 + 600 }
-				: { sites: [{ id: "A", name: "Roma" }], items },
-		}),
-	);
+				: { sites: [{ id: "A", name: "Roma" }], deskCount: 0 },
+		});
+	});
 	await page.goto(base + "/rds");
 	const rows = page.locator("tbody tr");
-	await expect(rows).toHaveCount(6);
-	await page.getByRole("button", { name: "Pagina successiva" }).click();
-	await expect(rows).toHaveCount(2);
+	await expect(rows).toHaveCount(25);
+	await rows.last().scrollIntoViewIfNeeded();
+	await expect(rows).toHaveCount(50);
+	await expect(page.getByRole("button", { name: /Pagina successiva|Pagina precedente/ })).toHaveCount(0);
 	await page.getByRole("button", { name: "Richiedente", exact: true }).click();
 	await page.getByRole("button", { name: "Solo Luca" }).click();
-	await expect(rows).toHaveCount(6);
-	await expect(page.getByRole("button", { name: "Pagina precedente" })).toBeDisabled();
+	await expect(rows).toHaveCount(25);
 	await page.getByRole("button", { name: "Solo Anna" }).click();
 	await expect(rows).toHaveCount(1);
-	await expect(rows).toContainText("R-7");
+	await expect(rows).toContainText("R-50");
+});
+
+test("Lo scorrimento aggiunge i risultati e consente di riprovare dopo un errore", async ({ page }) => {
+	const base = process.env.FILTER_TEST_URL;
+	test.skip(!base, "Richiede il frontend di prova");
+	const offsets: number[] = [];
+	const records = Array.from({ length: 53 }, (_, i) => ({ code: String(i), name: "Ditta " + i }));
+	await page.route("**/api/**", (route) => {
+		const url = new URL(route.request().url());
+		if (url.pathname === "/api/session")
+			return route.fulfill({
+				json: { authenticated: true, username: "admin", isAdmin: true, expiresAt: Date.now() / 1000 + 600 },
+			});
+		if (url.pathname !== "/api/tables/parties") return route.fulfill({ json: { sites: [], items: [] } });
+		const offset = Number(url.searchParams.get("offset"));
+		offsets.push(offset);
+		if (offsets.length === 2) return route.fulfill({ status: 503 });
+		const items = records.filter((row) => row.name.includes(url.searchParams.get("q") ?? ""));
+		return route.fulfill({ json: { items: items.slice(offset, offset + 25), total: items.length } });
+	});
+	await page.setViewportSize({ width: 1280, height: 600 });
+	await page.goto(base + "/admin/tabelle");
+	const rows = page.locator("tbody tr");
+	await expect(rows).toHaveCount(25);
+	await rows.last().scrollIntoViewIfNeeded();
+	const retry = page.getByRole("button", { name: /Riprova/ });
+	await expect(retry).toBeVisible();
+	await expect(rows).toHaveCount(25);
+	await retry.click();
+	await expect(rows).toHaveCount(50);
+	await rows.last().scrollIntoViewIfNeeded();
+	await expect(rows).toHaveCount(53);
+	await expect(rows.first()).toContainText("Ditta 0");
+	await expect(rows.last()).toContainText("Ditta 52");
+	await page.getByLabel("Cerca nei dati").fill("Ditta 51");
+	await expect(rows).toHaveCount(1);
+	await expect(rows).toContainText("Ditta 51");
+	expect(offsets).toEqual([0, 25, 25, 50, 0]);
+});
+
+test("La Scrivania usa solo le attività assegnate dal server", async ({ page }) => {
+	const base = process.env.FILTER_TEST_URL;
+	test.skip(!base, "Richiede il frontend di prova");
+	const paths: string[] = [];
+	await page.route("**/api/**", (route) => {
+		const path = new URL(route.request().url()).pathname;
+		paths.push(path);
+		if (path === "/api/session")
+			return route.fulfill({ json: { authenticated: true, username: "admin", expiresAt: Date.now() / 1000 + 600 } });
+		if (path === "/api/desk")
+			return route.fulfill({
+				json: {
+					items: [
+						{ id: "1", number: "R-1", self: "/rds/1", siteId: "A", materials: 1, status: "Bozza" },
+					]
+				}
+			});
+		return route.fulfill({ json: { sites: [{ id: "A", name: "Roma" }], deskCount: 1 } });
+	});
+	await page.goto(base + "/");
+	await expect(page.locator("tbody tr")).toContainText("R-1");
+	await expect(page.getByRole("link", { name: /Scrivania/ })).toContainText("1");
+	expect(paths).not.toContain("/api/rds/query");
 });

@@ -1,0 +1,32 @@
+.heading {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 12px;
+	margin-bottom: 18px;
+}
+
+.intro {
+	margin: 8px 0 24px;
+	max-width: 60ch;
+	color: var(--muted);
+}
+
+.hint {
+	color: var(--muted);
+	font-size: 13px;
+}
+
+.admin {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	font-weight: 600;
+	margin-top: 8px;
+}
+
+.admin input {
+	inline-size: 1.15em;
+	block-size: 1.15em;
+}

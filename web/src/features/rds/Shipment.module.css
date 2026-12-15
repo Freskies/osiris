@@ -16,14 +16,44 @@
 	width: 100%;
 }
 
-.inspectionRow {
+.pairedRow {
 	display: grid;
-	grid-template-columns: max-content minmax(0, 1fr);
-	align-items: center;
-	gap: 14px;
+	grid-template-columns: auto minmax(0, 1fr);
+	align-items: stretch;
 }
 
-.inspectionRow,
+.pairedRow > :first-child {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 0 12px;
+	background: white;
+	border: 1px solid #d5e0f3;
+	border-right: 0;
+	border-radius: 8px 0 0 8px;
+}
+
+.pairedRow > input {
+	height: 100%;
+	border-radius: 0 8px 8px 0;
+}
+
+.pairedRow > div:first-child > div:first-of-type {
+	width: 120px;
+}
+
+.grid .pairedRow input[role="combobox"] {
+	height: 36px;
+	margin-top: 0;
+	border: none;
+	border-radius: 0;
+}
+
+.pairedRow > span {
+	grid-column: 1 / -1;
+}
+
+.pairedRow,
 .fullRow {
 	grid-column: 1 / -1;
 }
@@ -41,6 +71,49 @@
 	height: 38px;
 	font-size: 13px;
 	padding: 8px 11px;
+}
+
+.quantity {
+	position: relative;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(74px, 36%);
+	align-items: end;
+}
+
+.quantity label input {
+	border-radius: 8px 0 0 8px;
+}
+
+.quantity > div {
+	position: static;
+}
+
+.quantity input[role="combobox"] {
+	border-radius: 0 8px 8px 0;
+	border-left: none;
+}
+
+.quantity > div > div:has(> [role="listbox"]) {
+	width: 100%;
+}
+
+.measure {
+	position: relative;
+}
+
+.grid .measure input {
+	padding-right: 48px;
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+}
+
+.measure span {
+	position: absolute;
+	right: 11px;
+	top: 50%;
+	transform: translateY(-50%);
+	color: var(--muted);
+	pointer-events: none;
 }
 
 .grid:has(+ h2) {
@@ -176,9 +249,19 @@
 		grid-template-columns: 100%;
 	}
 
-	.inspectionRow {
+	.pairedRow {
 		grid-template-columns: 1fr;
-		gap: 6px;
+	}
+
+	.pairedRow > :first-child {
+		justify-content: space-between;
+		border-right: 1px solid #d5e0f3;
+		border-bottom: 0;
+		border-radius: 8px 8px 0 0;
+	}
+
+	.pairedRow > input {
+		border-radius: 0 0 8px 8px;
 	}
 
 	.wide {

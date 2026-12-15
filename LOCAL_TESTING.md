@@ -41,7 +41,7 @@ go install -tags='no_clickhouse no_libsql no_mssql no_mysql no_sqlite3 no_vertic
 $goBin = go env GOBIN
 if (-not $goBin)
 {
-    $goBin = Join-Path ((go env GOPATH) -split ';')[0] 'bin'
+	$goBin = Join-Path ((go env GOPATH) -split ';')[0] 'bin'
 }
 $env:Path = "$goBin;$env:Path"
 goose -version
@@ -89,10 +89,11 @@ npm.cmd run dev
 URL printed by Vite, usually `http://localhost:5173`. Sign in with `admin` / `admin` and open **Scrivania**.
 The development launcher loads `db/dev-rds.sql` once for each new demonstration site. It grants the local
 admin access to those sites and adds fictitious drafts. Keep this fixture out of production. Membership in
-Admin alone grants no RDS access. Each row in `rds_draft_access` permits reading the site's drafts and has
-separate create and edit flags. Try **Nuova RDS**, add a material, press Ctrl+S in the quantity cell and
-reload the resulting URL. In **Utenti**, create a fictitious user
-and select one or more groups. Sign out and sign in with the new credentials to check that the account works.
+Admin alone grants no RDS access. RdS and Custom & Logistics cover all sites. Only the receiving and
+shipping office requires explicit sites. See [operational roles](documentation/implementation/RUOLI.md). Try **Nuova RDS**, add a material, press Ctrl+S in the quantity cell and
+reload the resulting URL. In **Utenti → Aggiungi utente**, create a fictitious account, assign its roles and
+save the permissions. Sign in with the new credentials to check access. The **Amministratore** checkbox
+is independent of operational roles.
 
 ## 3. Run automated checks
 

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { saveDraft } from "./saveDraft";
 
 test("Modifica nominativo con rotella e conferma di chiusura", async ({ page }) => {
 	const base = process.env.FILTER_TEST_URL;
@@ -76,9 +77,13 @@ test("Il menu Tabelle conserva posizione e ricerca quando cambia la lista", asyn
 	await page.goto(base + "/admin/tabelle");
 	const search = page.getByRole("searchbox", { name: "Cerca tabella" });
 	const group = page.getByRole("group", { name: "Elenco tabelle" });
-	await expect(group.getByRole("button")).toHaveCount(16);
+	await expect(group.getByRole("button")).toHaveCount(18);
 	const icons = await group.locator("button > svg:first-child").evaluateAll((nodes) => nodes.map((node) => node.innerHTML));
-	expect(new Set(icons).size).toBe(16);
+	expect(new Set(icons).size).toBe(icons.length);
+	for (const name of ["Materiali SAP", "Tipologie materiale"]) {
+		await group.getByRole("button", { name, exact: true }).click();
+		await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
+	}
 	await expect(group.getByRole("button", { name: /Vettori|Ubicazioni|Intrastat|imballo|Export Controlled/ })).toHaveCount(0);
 	await search.fill("t");
 	const heading = page.getByRole("heading", { name: "Tabelle di base" });
@@ -223,8 +228,7 @@ test("Una tipologia modificata in Admin è disponibile nella nuova RDS", async (
 	await page.getByLabel("Sito", { exact: true }).press("Enter");
 	await page.getByLabel("Causale", { exact: true }).fill("vendita");
 	await page.getByLabel("Causale", { exact: true }).press("Enter");
-	await page.keyboard.press("Control+s");
-	await expect(page.getByText(/Versione 1$/)).toBeVisible();
+	await saveDraft(page, 1, () => page.keyboard.press("Control+s"));
 	await page.reload();
 	await expect(kind).toHaveValue(name);
 });

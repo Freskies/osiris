@@ -38,14 +38,19 @@ func newHandler(db *sql.DB, webDir string, secure bool) http.Handler {
 		mux.HandleFunc(method+" /api/tables/{kind}", auth.requireAdmin(auth.tables))
 	}
 	mux.HandleFunc("POST /api/tables/{kind}/query", auth.requireAdmin(auth.queryTables))
+	mux.HandleFunc("GET /api/users/permissions", auth.requireAdmin(auth.permissions))
+	mux.HandleFunc("PUT /api/users/permissions", auth.requireAdmin(auth.permissions))
+	mux.HandleFunc("PUT /api/rds/{id}/boxes", auth.drafts)
 	mux.HandleFunc("GET /api/users", auth.requireAdmin(auth.listUsers))
 	mux.HandleFunc("POST /api/users", auth.requireAdmin(auth.createUser))
-	mux.HandleFunc("GET /api/user-groups", auth.requireAdmin(auth.listGroups))
-	mux.HandleFunc("POST /api/user-groups", auth.requireAdmin(auth.createGroup))
+	mux.HandleFunc("GET /api/desk", auth.drafts)
+	mux.HandleFunc("POST /api/rds/query", auth.drafts)
 	mux.HandleFunc("GET /api/rds", auth.drafts)
 	mux.HandleFunc("POST /api/rds", auth.drafts)
 	mux.HandleFunc("POST /api/rds/{id}/revisions", auth.drafts)
 	mux.HandleFunc("GET /api/rds/parties", auth.drafts)
+	mux.HandleFunc("GET /api/rds/catalogs", auth.drafts)
+	mux.HandleFunc("GET /api/rds/materials", auth.drafts)
 	mux.HandleFunc("GET /api/rds/accounting", auth.drafts)
 	mux.HandleFunc("GET /api/rds/{id}", auth.drafts)
 	mux.HandleFunc("PUT /api/rds/{id}", auth.drafts)
@@ -74,8 +79,8 @@ func (a auth) ready(w http.ResponseWriter, r *http.Request) {
 	var schemaReady bool
 	err := a.db.QueryRowContext(r.Context(), `
 		SELECT to_regclass('app_users') IS NOT NULL AND to_regclass('login_sessions') IS NOT NULL
-			AND to_regclass('user_groups') IS NOT NULL AND to_regclass('user_group_memberships') IS NOT NULL
-			AND to_regclass('rds_sites') IS NOT NULL AND to_regclass('rds_draft_access') IS NOT NULL
+			AND to_regclass('permission_audit') IS NOT NULL AND to_regclass('user_role_settings') IS NOT NULL
+			AND to_regclass('rds_sites') IS NOT NULL AND to_regclass('rds_access') IS NOT NULL
 			AND to_regclass('rds_drafts') IS NOT NULL AND to_regclass('material_units') IS NOT NULL
 			AND to_regclass('reference_entries') IS NOT NULL AND to_regclass('phone_regions') IS NOT NULL
 	`).Scan(&schemaReady)
@@ -115,10 +120,8 @@ func (a auth) currentIdentity(r *http.Request) (identity, error) {
 	var user identity
 	if digest := sessionDigest(r); digest != nil {
 		err := a.db.QueryRowContext(r.Context(), `
-			SELECT s.username, extract(epoch from s.expires_at)::bigint, EXISTS (
-				SELECT 1 FROM user_group_memberships m JOIN user_groups g ON g.id = m.group_id
-				WHERE m.username = s.username AND g.is_admin
-			) FROM login_sessions s
+			SELECT s.username, extract(epoch from s.expires_at)::bigint, u.is_admin
+			FROM login_sessions s JOIN app_users u USING (username)
 			WHERE s.token_digest = $1 AND s.expires_at > now()
 		`, digest).Scan(&user.Username, &user.ExpiresAt, &user.IsAdmin)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -156,10 +159,7 @@ func (a auth) login(w http.ResponseWriter, r *http.Request) {
 	var admin bool
 	var salt, expected []byte
 	err = a.db.QueryRowContext(r.Context(), `
-		SELECT password_salt, password_hash, EXISTS (
-			SELECT 1 FROM user_group_memberships m JOIN user_groups g ON g.id = m.group_id
-			WHERE m.username = u.username AND g.is_admin
-		) FROM app_users u WHERE username = $1
+		SELECT password_salt, password_hash, is_admin FROM app_users u WHERE username = $1
 	`, credentials.Username).Scan(&salt, &expected, &admin)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		http.Error(w, "Login unavailable", http.StatusServiceUnavailable)
@@ -241,14 +241,8 @@ func seedAdmin(ctx context.Context, db *sql.DB, password string) error {
 	salt := make([]byte, 16)
 	_, _ = rand.Read(salt)
 	_, err := db.ExecContext(ctx, `
-		WITH inserted AS (
-			INSERT INTO app_users (username, password_salt, password_hash, is_admin)
-			VALUES ('admin', $1, $2, true) ON CONFLICT (username) DO NOTHING
-			RETURNING username
-		)
-		INSERT INTO user_group_memberships (username, group_id)
-		SELECT inserted.username, user_groups.id
-		FROM inserted CROSS JOIN user_groups WHERE user_groups.is_admin
+		INSERT INTO app_users (username, password_salt, password_hash, is_admin)
+		VALUES ('admin', $1, $2, true) ON CONFLICT (username) DO NOTHING
 	`, salt, passwordHash(password, salt))
 	return err
 }

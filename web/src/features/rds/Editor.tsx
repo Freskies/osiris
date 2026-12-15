@@ -19,6 +19,7 @@ import {
 	type RecordData,
 } from "./DraftFields";
 import { contactErrors, parsePhone } from "./contacts";
+import { confirmAccounting } from "./Accounting";
 import { Shipment } from "./Shipment";
 
 export function Editor ({
@@ -67,7 +68,8 @@ export function Editor ({
 	const site = allowed.find((item) => item.id === siteId);
 	const year = openingDate.slice(0, 4);
 	const preview = site?.code && year ? `RDS${year}${site.code}${site.nextByYear?.[year] ?? "1"}` : "RDS";
-	const editable = fresh || record?.actions.includes("edit");
+	const packing = !!record?.actions.includes("pack");
+	const editable = fresh || packing || record?.actions.includes("edit");
 	useEffect(() => {
 		if (fresh || locked) return;
 		let active = true;
@@ -78,7 +80,7 @@ export function Editor ({
 				if (!active || saving.current) return;
 				if (isDirty) {
 					if (data.version !== record?.version) setConflict(true);
-					if (!data.actions.includes("edit")) deny(true);
+					if (!data.actions.includes(packing ? "pack" : "edit")) deny(true);
 				} else {
 					reset(values(data));
 					setRecord(data);
@@ -98,7 +100,7 @@ export function Editor ({
 			active = false;
 			window.removeEventListener("focus", load);
 		};
-	}, [locked, url, isDirty, record?.version, reset, fresh]);
+	}, [locked, url, isDirty, record?.version, reset, fresh, packing]);
 
 	const revise = handleSubmit(async () => {
 		if (!record?.actions.includes("revise") || locked || saving.current) return;
@@ -118,7 +120,7 @@ export function Editor ({
 			saving.current = false;
 		}
 	});
-	const save = handleSubmit(async (data) => {
+	const save = (returnTo?: string) => handleSubmit(async (data) => {
 		if (!editable || locked || saving.current || denied) return;
 		setIssue(undefined);
 		setMessage("");
@@ -126,17 +128,17 @@ export function Editor ({
 			setIssue({ name: "siteId", message: "Seleziona il sito della spedizione." });
 			return;
 		}
-		if (!data.openingDate) {
+		if (!packing && !data.openingDate) {
 			setIssue({ name: "openingDate", message: "Inserisci la data di apertura." });
 			return;
 		}
-		if (!data.reason.trim()) {
+		if (!packing && !data.reason.trim()) {
 			setIssue({ name: "reason", message: "Seleziona la causale della spedizione." });
 			return;
 		}
 		const { phoneCountry, ...draft } = data;
 		const error = Object.entries(contactErrors(data)).find(([, message]) => message);
-		if (error) {
+		if (error && !packing) {
 			setIssue({ name: error[0], message: error[1] });
 			return;
 		}
@@ -145,12 +147,17 @@ export function Editor ({
 			setIssue(invalid);
 			return;
 		}
+		if (!packing && !confirmAccounting(data)) return;
 		saving.current = true;
 		try {
 			const { data: saved } = await dataProvider.custom!<RecordData>({
-				url,
+				url: packing ? url + "/boxes" : url,
 				method: fresh ? "post" : "put",
-				payload: {
+				payload: packing ? {
+					siteId: data.siteId,
+					boxes: data.boxes.map(editableRow),
+					version: record?.version,
+				} : {
 					...draft,
 					currencyName: draft.currencyName ||
 						catalogs.currencies?.find(({ code }) => code === draft.currency)?.name || "",
@@ -167,7 +174,8 @@ export function Editor ({
 			setRecord(saved);
 			setConflict(false);
 			refresh();
-			if (fresh) navigate(saved.self, { replace: true });
+			if (returnTo) navigate(returnTo, { replace: fresh });
+			else if (fresh) navigate(saved.self, { replace: true });
 		} catch (e) {
 			window.scrollTo(0, 0);
 			const failure = e as {
@@ -195,7 +203,7 @@ export function Editor ({
 		} finally {
 			saving.current = false;
 		}
-	});
+	})();
 	if (!allowed.length || denied) return <p role="alert">Accesso alla bozza non consentito.</p>;
 	if (!fresh && !record) return <p>{message || "Caricamento…"}</p>;
 	return (
@@ -219,7 +227,7 @@ export function Editor ({
 					}}
 					subtitle={
 						record
-							? "Richiesta di Spedizione · Versione " + record.version
+							? "Richiesta di Spedizione"
 							: !siteId
 								? "Seleziona il sito per vedere il progressivo"
 								: "Numero provvisorio fino al salvataggio"
@@ -233,6 +241,7 @@ export function Editor ({
 					}
 					alerts={
 						<>
+							{packing && <p>Puoi modificare solo la sezione Colli / Imballi.</p>}
 							{message && <p role="alert">{message}</p>}
 							{conflict && (
 								<p role="alert">
@@ -251,7 +260,7 @@ export function Editor ({
 						record={record}
 						user={user}
 						fresh={fresh}
-						editable={!!editable}
+						editable={!!editable && !packing}
 						busy={isSubmitting}
 						onHeaderChange={(name, value) => {
 							methods.setValue(name, value, { shouldDirty: true });

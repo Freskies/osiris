@@ -29,7 +29,7 @@ type material struct {
 	MaterialType    string `json:"materialType"`
 	OriginCode      string `json:"originCode"`
 	Origin          string `json:"origin"`
-	Partial         bool   `json:"partial"`
+	Partial         bool   `json:"partial,omitempty"`
 	Unit            string `json:"unit"`
 	Quantity        string `json:"quantity"`
 	UnitWeight      string `json:"unitWeight"`

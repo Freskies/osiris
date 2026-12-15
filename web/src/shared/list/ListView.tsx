@@ -1,6 +1,5 @@
 import filterStyles from "./ColumnFilters.module.css";
-import type { Key, ReactNode } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { type Key, type ReactNode, useEffect, useRef } from "react";
 import { ColumnFilter, type OptionsRequest } from "./ColumnFilters";
 import { useColumnFilters, type Filter } from "./useColumnFilters";
 import s from "./ListView.module.css";
@@ -17,18 +16,11 @@ export type Column<Row> = {
 	rowHeader?: boolean;
 };
 
-type Page = {
-	offset: number;
-	size: number;
-	onChange: (offset: number) => void;
-	unit: string;
-	actions?: ReactNode;
-};
-
 type FilterState = ReturnType<typeof useColumnFilters>;
 type Remote = {
 	total: number;
 	busy: boolean;
+	loadMore?: () => void;
 	options: (field: string, others: Record<string, Filter>) => OptionsRequest;
 };
 
@@ -37,12 +29,12 @@ type Props<Row> = {
 	columns: Column<Row>[];
 	rows: Row[];
 	rowKey: (row: Row) => Key;
-	page?: Page;
+	unit?: string;
 	actions?: (row: Row) => ReactNode;
 	keepVisible?: (row: Row) => boolean;
 	openRow?: boolean;
 	empty?: ReactNode;
-} & ({ remote: Remote; filters: FilterState } | { remote?: undefined; filters?: FilterState });
+} & ({ remote: Remote; unit: string; filters: FilterState } | { remote?: undefined; filters?: FilterState });
 
 export function ListView<Row> ({
 											 label,
@@ -50,7 +42,7 @@ export function ListView<Row> ({
 											 rows,
 											 rowKey,
 											 filters,
-											 page,
+											 unit,
 											 remote,
 											 actions,
 											 keepVisible,
@@ -68,16 +60,20 @@ export function ListView<Row> ({
 		index,
 		cells: Object.fromEntries(columns.map((col) => [col.key, col.value(row, index)])),
 	}));
-	const matches = remote
+	const visible = remote
 		? records
 		: records.filter(({ row, cells }) => keepVisible?.(row) || state.matches(cells));
-	const total = remote?.total ?? matches.length;
-	const start = !page
-		? 0
-		: remote
-			? page.offset
-			: Math.min(page.offset, Math.max(0, Math.ceil(total / page.size) - 1) * page.size);
-	const visible = page && !remote ? matches.slice(start, start + page.size) : matches;
+	const total = remote?.total ?? visible.length;
+	const end = useRef<HTMLElement>(null);
+	const loadMore = remote?.loadMore;
+	useEffect(() => {
+		if (!loadMore || !end.current) return;
+		const observer = new IntersectionObserver(([entry]) => {
+			if (entry.isIntersecting) loadMore();
+		}, { rootMargin: "0px 0px 250px" });
+		observer.observe(end.current);
+		return () => observer.disconnect();
+	}, [loadMore, rows.length]);
 
 	function header ({ key, label, kind = "text", optionLabel }: Column<Row>) {
 		const { [key]: value, ...others } = state.values;
@@ -96,10 +92,7 @@ export function ListView<Row> ({
 					label={label}
 					source={source}
 					value={value}
-					apply={(next) => {
-						state.apply(key, next);
-						page?.onChange(0);
-					}}
+					apply={(next) => state.apply(key, next)}
 					format={optionLabel}
 				/>
 			</th>
@@ -146,35 +139,10 @@ export function ListView<Row> ({
 				</table>
 			</div>
 			{!visible.length && (empty === undefined ? <p>Nessun risultato.</p> : empty)}
-			{page && (
-				<footer>
-					<span>
-						{(!remote || start > 0) &&
-							(total ? start + 1 : 0) + "–" + Math.min(total, start + page.size) + " di "}
-						{total} {page.unit}
-					</span>
-					{(!remote || start > 0 || total > page.size) && (
-						<>
-							<button
-								type="button"
-								aria-label="Pagina precedente"
-								disabled={!start}
-								onClick={() => page.onChange(start - page.size)}
-							>
-								<ChevronLeft/>
-							</button>
-							<b>{start / page.size + 1}</b>
-							<button
-								type="button"
-								aria-label="Pagina successiva"
-								disabled={start + page.size >= total}
-								onClick={() => page.onChange(start + page.size)}
-							>
-								<ChevronRight/>
-							</button>
-						</>
-					)}
-					{page.actions}
+			{unit && (
+				<footer ref={end}>
+					<span>{total} {unit}</span>
+					{remote?.busy && visible.length > 0 && <span role="status">Caricamento…</span>}
 				</footer>
 			)}
 		</>

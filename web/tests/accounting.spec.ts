@@ -4,7 +4,7 @@ test("RDS opening date, project codes and program override survive save", async 
 	await page.route((url) => url.pathname === "/api/session", (route) =>
 		route.fulfill({ json: { authenticated: true, username: "test", expiresAt: Date.now() / 1000 + 600 } }),
 	);
-	let saved: unknown;
+	let saved: Record<string, unknown> | undefined;
 	await page.route((url) => url.pathname === "/api/rds", async (route) => {
 		if (route.request().method() === "POST") {
 			saved = {
@@ -20,6 +20,15 @@ test("RDS opening date, project codes and program override survive save", async 
 		}
 		return route.fulfill({
 			json: {
+				sites: [{ id: "roma", name: "Roma", canCreate: true, code: "RM", nextByYear: { "2025": "8" } },
+					{ id: "torino", name: "Torino", canCreate: true, code: "TO", nextByYear: {} }], deskCount: 0
+			}
+		});
+	});
+	await page.route((url) => url.pathname === "/api/rds/catalogs", (route) => {
+		return route.fulfill({
+			json: {
+				version: "1",
 				catalogs: {
 					causes: [
 						{ code: "A", name: "ATTREZZATURA PER ATTIVITÀ PRESSO TERZI" },
@@ -41,12 +50,16 @@ test("RDS opening date, project codes and program override survive save", async 
 					countries: [{ code: "IT", name: "ITALY" }],
 					phones: [{ code: "IT", name: "Italia", prefix: "39" }, { code: "FR", name: "Francia", prefix: "33" }],
 				},
-				sites: [{ id: "roma", name: "Roma", canCreate: true, code: "RM", nextByYear: { "2025": "8" } },
-					{ id: "torino", name: "Torino", canCreate: true, code: "TO", nextByYear: {} }], items: [], units: []
+				units: []
 			}
 		});
 	});
-	await page.route((url) => url.pathname === "/api/rds/test", (route) => route.fulfill({ json: saved }));
+	await page.route((url) => url.pathname === "/api/rds/test", (route) => {
+		if (route.request().method() === "PUT") {
+			saved = { ...saved, ...route.request().postDataJSON(), version: 2 };
+		}
+		return route.fulfill({ json: saved });
+	});
 	const origin = process.env.DRAFT_TEST_URL ?? process.env.SMOKE_URL ?? "http://127.0.0.1:8080";
 
 	await page.route((url) => url.pathname === "/api/rds/accounting", (route) => route.fulfill({
@@ -107,8 +120,18 @@ test("RDS opening date, project codes and program override survive save", async 
 	await expect(nation).toBeVisible();
 	const reason = field("Causale");
 	await expect(reason).toHaveValue("");
-	await page.keyboard.press("Control+s");
+	const back = page.getByRole("button", { name: "Torna alla lista delle pratiche", exact: true });
+	const save = page.getByRole("region", { name: "Azioni" }).getByRole("button", { name: "Salva bozza" });
+	await expect(save).toBeHidden();
+	await field("Ragione sociale").fill("Test");
+	await expect(save).toBeVisible();
+	await back.click();
+	await page.keyboard.press("Escape");
+	await expect(back).toBeFocused();
+	await back.click();
+	await page.getByRole("button", { name: "Salva ed esci" }).click();
 	await expect(field("Sito")).toBeFocused();
+	await field("Ragione sociale").fill("");
 	await field("Sito").fill("oma");
 	await field("Sito").press("Enter");
 	await field("Incoterms").click();
@@ -189,18 +212,25 @@ test("RDS opening date, project codes and program override survive save", async 
 			stacked: details.top >= check.bottom,
 		};
 	});
-	expect(await layout()).toMatchObject({ fullWidth: true, centered: true, gap: 14 });
+	expect(await layout()).toMatchObject({ fullWidth: true, centered: true, gap: 0 });
 	const desktop = page.viewportSize()!;
 	await page.setViewportSize({ width: 390, height: 844 });
 	expect(await layout()).toMatchObject({ fullWidth: true, stacked: true });
 	await page.setViewportSize(desktop);
 	await expect(field("Dettagli collaudo")).toBeDisabled();
-	await field("Obbligo collaudo").check();
+	const checkbox = field("Obbligo collaudo");
+	await checkbox.press("Enter");
+	await expect(checkbox).toBeChecked();
 	await field("Dettagli collaudo").fill("Test");
-	await field("Obbligo collaudo").uncheck();
+	await field("Dettagli collaudo").press("Enter");
+	await expect(field("Dettagli collaudo")).toBeFocused();
+	await checkbox.press("Enter");
+	await expect(checkbox).not.toBeChecked();
+	await expect(checkbox).toBeFocused();
+	expect(saved).toBeUndefined();
 	await expect(field("Dettagli collaudo")).toBeDisabled();
 	await field("Obbligo collaudo").check();
-	await expect(field("Dettagli collaudo")).toHaveValue("Test");
+	await expect(field("Dettagli collaudo")).toHaveValue("");
 	for (const name of ["Ragione sociale", "Nominativo proprietario", "Nominativo cessionario", "Nominativo broker"]) {
 		const picker = page.getByRole("combobox", { name, exact: true });
 		await picker.fill("alp");
@@ -309,12 +339,25 @@ test("RDS opening date, project codes and program override survive save", async 
 	await expect(field("Divisione 1")).toHaveValue("Torino");
 	await page.getByRole("tab", { name: "Dati principali" }).click();
 	await page.getByText("Aggiungi merce").click();
-	await field("Dangerous 1").fill("si");
-	await field("Dangerous 1").press("Enter");
-	await expect(field("Dangerous 1")).toHaveValue("Sì");
-	await field("Commessa 1").fill("A");
+	await expect(field("Valore unitario").locator("..")).toContainText("USD");
+	await field("Dangerous").fill("si");
+	await field("Dangerous").press("Enter");
+	await expect(field("Dangerous")).toHaveValue("Sì");
+	await expect(field("CIG")).toHaveValue("C3");
+	await expect(field("CUP")).toHaveValue("U3");
+	await expect(field("Programma")).toHaveValue("XQ23 · Programma Alternativo città");
+	await field("Commessa").fill("A");
+	page.once("dialog", async (dialog) => {
+		expect(dialog.message()).toContain("righe 1");
+		await dialog.dismiss();
+	});
 	await page.keyboard.press("Control+s");
+	await expect(field("CUP")).toHaveValue("U1");
+	expect(saved).toBeUndefined();
+	page.once("dialog", (dialog) => dialog.accept());
+	await save.click();
 	await page.waitForURL("**/rds/test");
+	await expect(save).toBeHidden();
 	await page.reload();
 	expect(saved).toMatchObject({
 		approvers: [{ division: "torino" }],
@@ -372,7 +415,27 @@ test("RDS opening date, project codes and program override survive save", async 
 	await expect(page.getByLabel(/^Descrizione (commessa|programma|CdC)$/)).toHaveCount(0);
 	await page.getByText("Merce (1)", { exact: true }).click();
 	await page.getByRole("button", { name: "Materiale 1" }).click();
-	await expect(field("Commessa 1")).toHaveValue("A · Ricambi motore Torino");
+	await expect(field("Commessa")).toHaveValue("A · Ricambi motore Torino");
 	await expect(page.getByLabel(/^Descrizione (commessa|programma|CdC) 1$/)).toHaveCount(0);
-	await expect(field("CUP 1")).toHaveValue("U1");
+	await expect(field("CUP")).toHaveValue("U1");
+
+	await field("Descrizione materiale").fill("Ricambio");
+	page.once("dialog", (dialog) => dialog.accept());
+	await back.click();
+	await page.getByRole("button", { name: "Salva ed esci" }).click();
+	await page.waitForURL("**/rds");
+	expect(saved).toMatchObject({ version: 2 });
+	await page.goto(origin + "/rds/test");
+	await page.getByRole("tab", { name: /Merce/ }).click();
+	await page.getByRole("button", { name: "Materiale 1" }).click();
+	await expect(field("Descrizione materiale")).toHaveValue("Ricambio");
+	await expect(save).toBeHidden();
+	await back.click();
+	await page.waitForURL("**/rds");
+	await page.goto(origin + "/rds/nuova");
+	await field("Ragione sociale").fill("Da scartare");
+	await back.click();
+	await page.getByRole("button", { name: "Esci senza salvare" }).click();
+	await page.waitForURL("**/rds");
+	expect(saved).toMatchObject({ version: 2 });
 });

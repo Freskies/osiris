@@ -17,7 +17,7 @@ const accountingCatalog = `SELECT jsonb_build_object(
  FROM programs WHERE closed IS NOT TRUE OR id IN (SELECT program_id FROM projects WHERE closed IS NOT TRUE)),'[]'),
  'centers',coalesce((SELECT jsonb_agg(jsonb_build_object('code',code,'description',description) ORDER BY code)
  FROM cost_centers WHERE closed IS NOT TRUE),'[]'))
- WHERE EXISTS(SELECT FROM rds_draft_access WHERE username=$1)`
+ WHERE EXISTS(SELECT FROM rds_access WHERE username=$1)`
 
 func (b draftBody) validateAccounts(ctx context.Context, tx *sql.Tx, previous draftBody) (*invalidField, error) {
 	old := map[string]accounting{}
@@ -105,4 +105,4 @@ const partySearch = `SELECT jsonb_build_object('items',coalesce((
             lower(code)=lower($2) DESC, lower(name), code
    LIMIT 25 OFFSET $4
  ) matches
-),'[]')) WHERE EXISTS(SELECT FROM rds_draft_access WHERE username=$1)`
+),'[]')) WHERE EXISTS(SELECT FROM rds_access WHERE username=$1)`

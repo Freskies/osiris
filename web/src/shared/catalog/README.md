@@ -12,3 +12,7 @@ Passa il codice selezionato in `value` e aggiornalo con `onSelect`. Usa il codic
 perché il campo visibile può contenere una ricerca ancora in corso. In ogni voce `label` sostituisce il codice
 visibile e `keywords` aggiunge sinonimi alla ricerca. Imposta `clearable={false}` quando deve restare una voce
 selezionata e `allowText` solo se il campo accetta anche testo libero.
+
+Per la ricerca sul server passa `onSearch`. Riceve il testo senza spazi esterni e una stringa vuota alla chiusura.
+Fornisci in `entries` solo i risultati della ricerca corrente. Usa `emptyMessage` per distinguere l’attesa,
+gli errori e l’assenza di risultati. Vedi [MaterialPicker](../../features/rds/MaterialPicker.tsx).

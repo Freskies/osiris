@@ -64,44 +64,46 @@ func TestDatabaseLogin(t *testing.T) {
 	checkIdentity(request("GET", "/api/session", "", nil, 200), identity{})
 	request("POST", "/api/session", `{"username":"admin","password":"wrong"}`, nil, 401)
 	request("GET", "/api/users", "", nil, 401)
-	request("POST", "/api/user-groups", `{"name":"Denied"}`, nil, 401)
 	admin := request("POST", "/api/session", `{"username":"admin","password":"admin"}`, nil, 200).Result().Cookies()[0]
-	defer func() {
-		_, _ = db.Exec("DELETE FROM app_users WHERE username = 'created-test'")
-		_, _ = db.Exec("DELETE FROM user_groups WHERE name = 'Group test'")
-	}()
-	var groups []userGroup
-	if err := json.Unmarshal(request("GET", "/api/user-groups", "", admin, 200).Body.Bytes(), &groups); err != nil || len(groups) < 4 {
-		t.Fatalf("expected predefined groups, got %v (%v)", groups, err)
-	}
-	var group userGroup
-	response := request("POST", "/api/user-groups", `{"name":"Group test","isAdmin":true}`, admin, 201)
-	if err := json.Unmarshal(response.Body.Bytes(), &group); err != nil || group.ID == 0 || group.IsAdmin {
-		t.Fatalf("unexpected group %s (%v)", response.Body, err)
-	}
-	payload, err := json.Marshal(map[string]any{
-		"username": "created-test", "password": "test-password", "groupIds": []int{group.ID},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	defer db.Exec("DELETE FROM app_users WHERE username = 'created-test'")
+	request("GET", "/api/permission-templates", "", admin, 404)
+	const payload = `{"username":"created-test","password":"test-password"}`
 	request("POST", "/api/users", `{"username":"created-test","password":"test-password","groupIds":[0]}`, admin, 400)
+	t.Run("administrator flag", func(t *testing.T) {
+		defer db.Exec("DELETE FROM app_users WHERE username='copy-test'")
+		request("POST", "/api/users", `{"username":"copy-test","password":"test-password"}`, admin, 201)
+		const path = "/api/users/permissions?username=copy-test"
+		var user struct {
+			IsAdmin bool
+			Roles   []roleGrant
+		}
+		if err := json.Unmarshal(request("GET", path, "", admin, 200).Body.Bytes(), &user); err != nil || user.IsAdmin || len(user.Roles) != 0 {
+			t.Fatal(user, err)
+		}
+		cookie := request("POST", "/api/session", `{"username":"copy-test","password":"test-password"}`, nil, 200).Result().Cookies()[0]
+		request("GET", "/api/users", "", cookie, 403)
+		request("PUT", path, `{"version":1,"isAdmin":true,"roles":[]}`, admin, 200)
+		request("GET", "/api/users", "", cookie, 200)
+		request("PUT", path, `{"version":2,"isAdmin":false,"roles":[]}`, admin, 200)
+		request("GET", "/api/users", "", cookie, 403)
+	})
 	request("POST", "/api/users", string(payload), admin, 201)
 	request("POST", "/api/users", string(payload), admin, 409)
 	request("GET", "/api/users", "", admin, 200)
 	operator := request("POST", "/api/session", `{"username":"created-test","password":"test-password"}`, nil, 200).Result().Cookies()[0]
 	checkIdentity(request("GET", "/api/session", "", operator, 200), identity{Authenticated: true, Username: "created-test"})
 	request("POST", "/api/users", string(payload), operator, 403)
-	request("GET", "/api/user-groups", "", operator, 403)
+	request("GET", "/api/users", "", operator, 403)
 	t.Run("admin tables", func(t *testing.T) {
 		for _, method := range []string{"GET", "POST", "PUT"} {
 			request(method, "/api/tables/parties", "{}", operator, 403)
 		}
 		if _, err := db.Exec(`INSERT INTO rds_sites(id,name) VALUES ('visible-test','Visible'),('hidden-test','Hidden');
-			INSERT INTO rds_draft_access VALUES ('admin','visible-test',false,true)`); err != nil {
+			INSERT INTO user_roles VALUES ('admin','urs',false);
+			INSERT INTO user_urs_sites(username,site_id) VALUES ('admin','visible-test')`); err != nil {
 			t.Fatal(err)
 		}
-		defer db.Exec(`DELETE FROM rds_draft_access WHERE site_id='visible-test';
+		defer db.Exec(`DELETE FROM user_roles WHERE username='admin' AND role_code='urs';
 			DELETE FROM rds_sites WHERE id IN ('visible-test','hidden-test');
 			DELETE FROM parties WHERE code='demo-test-112';
 			DELETE FROM reference_entries WHERE code='demo-test-112'`)
@@ -155,15 +157,68 @@ func TestDatabaseLogin(t *testing.T) {
 	})
 	t.Run("RDS permissions and versions", func(t *testing.T) {
 		if _, err := db.Exec(`INSERT INTO rds_sites VALUES ('test-site','Test');
-			INSERT INTO rds_draft_access VALUES ('created-test','test-site',true,true)`); err != nil {
+			INSERT INTO user_roles VALUES ('created-test','rds',false)`); err != nil {
 			t.Fatal(err)
 		}
 		defer func() {
 			_, _ = db.Exec(`DELETE FROM rds_drafts WHERE site_id='test-site';
-				DELETE FROM rds_draft_access WHERE site_id='test-site';
+				DELETE FROM user_roles WHERE username='created-test';
 				DELETE FROM rds_sites WHERE id='test-site'`)
 		}()
 		request("GET", "/api/rds", "", nil, 401)
+		request("GET", "/api/desk", "", nil, 401)
+		request("GET", "/api/rds/catalogs", "", nil, 401)
+		request("GET", "/api/rds/catalogs", "", admin, 404)
+		request("POST", "/api/rds/query?offset=0", "{}", nil, 401)
+		t.Run("desk and paged search", func(t *testing.T) {
+			const endpoint = "/api/rds/query?offset="
+			for i := 0; i < 26; i++ {
+				request("POST", "/api/rds", `{"siteId":"test-site","reason":"C/TO VENDITA","recipient":"Page Test","delivery":"2026-12-10","lines":[{"quantity":"2"}]}`, operator, 201)
+			}
+			check := func(method, path, body string, count, total int) string {
+				t.Helper()
+				res := request(method, path, body, operator, 200)
+				var result struct {
+					Items []struct{ ID string }
+					Total int
+				}
+				if err := json.Unmarshal(res.Body.Bytes(), &result); err != nil || len(result.Items) != count || result.Total != total {
+					t.Fatalf("%s: %s", path, res.Body.String())
+				}
+				if count == 0 {
+					return ""
+				}
+				return result.Items[0].ID
+			}
+			check("GET", "/api/desk", "", 0, 0)
+			if _, err := db.Exec("UPDATE user_roles SET is_responsible=true WHERE username='created-test'"); err != nil {
+				t.Fatal(err)
+			}
+			check("GET", "/api/desk", "", 26, 0)
+			info := request("GET", "/api/rds", "", operator, 200)
+			var directory struct {
+				DeskCount int
+				Items     json.RawMessage
+			}
+			if json.Unmarshal(info.Body.Bytes(), &directory) != nil || directory.DeskCount != 26 || directory.Items != nil {
+				t.Fatal("unexpected directory")
+			}
+			const filters = `{"materials":{"kind":"number","min":"0,5","max":"1"},"delivery":{"kind":"date","max":"2026-12-10"},"site":["Test"]}`
+			first := check("POST", endpoint+"0&q=page", filters, 25, 26)
+			last := check("POST", endpoint+"25&q=page", filters, 1, 26)
+			if first == last || last == "" {
+				t.Fatal("duplicate page")
+			}
+			check("POST", endpoint+"0&q="+last, "{}", 1, 1)
+			check("POST", endpoint+"0", `{"requester":[]}`, 0, 0)
+			options := request("POST", endpoint+"0&distinct=requester", filters, operator, 200)
+			if !strings.Contains(options.Body.String(), "created-test") {
+				t.Fatal(options.Body.String())
+			}
+			request("POST", endpoint+"-1", "{}", operator, 400)
+			request("POST", endpoint+"0&distinct=body", "{}", operator, 400)
+			request("POST", endpoint+"0", `{"materials":{"kind":"number","min":"bad"}}`, operator, 400)
+		})
 		if _, err := db.Exec(`INSERT INTO programs(id,code) VALUES ('test-p','test-p'),('test-q','test-q');
 			INSERT INTO projects(id,code,program_id) VALUES ('test-a','test-a','test-p');
 			INSERT INTO project_cig_cup(project_id,cig,cup) VALUES ('test-a','C1','U1'),('test-a','C2','U2')`); err != nil {
@@ -190,6 +245,23 @@ func TestDatabaseLogin(t *testing.T) {
 			DELETE FROM projects WHERE code='catalog-test';
 			DELETE FROM programs WHERE code='catalog-test';
 			DELETE FROM cost_centers WHERE code='catalog-test'`)
+		type menuSnapshot struct {
+			Version, Accounting, Parties string
+			Catalogs, Units              json.RawMessage
+		}
+		readMenus := func(version string) menuSnapshot {
+			t.Helper()
+			res := request("GET", "/api/rds/catalogs?version="+version, "", operator, 200)
+			var snapshot menuSnapshot
+			if err := json.Unmarshal(res.Body.Bytes(), &snapshot); err != nil || snapshot.Version == "" {
+				t.Fatal(res.Body.String())
+			}
+			return snapshot
+		}
+		initial := readMenus("")
+		if len(initial.Catalogs) == 0 || len(initial.Units) == 0 {
+			t.Fatal("missing initial catalogs")
+		}
 		for _, kind := range []string{"causes", "porto", "kinds", "choices", "incoterms", "currencies", "units", "programs", "projects", "cost_centers"} {
 			path := "/api/tables/" + kind
 			request("GET", path, "", operator, 403)
@@ -227,13 +299,50 @@ func TestDatabaseLogin(t *testing.T) {
 		if !strings.Contains(parties.Body.String(), "Roma") {
 			t.Fatal(parties.Body.String())
 		}
-		options := request("GET", "/api/rds", "", operator, 200).Body.String()
+		changed := readMenus(initial.Version)
+		if changed.Version == initial.Version || changed.Accounting == initial.Accounting || changed.Parties == initial.Parties {
+			t.Fatal("administrator changes did not advance versions")
+		}
+		options := string(changed.Catalogs) + string(changed.Units)
 		for _, value := range []string{"Modifica-causes", "Modifica-porto", "Modifica-kinds", "Modifica-choices", "Modifica-incoterms", "Modifica-currencies", "Modifica-units", "Franco Vettore", "C/TO CALIBRAZIONE", "Italia"} {
 			if !strings.Contains(options, value) {
 				t.Fatalf("missing %s", value)
 			}
 		}
 		request("POST", "/api/rds", `{"siteId":"test-site","reason":"Modifica-causes","porto":"catalog-test","kind":"catalog-test"}`, operator, 201)
+		unchanged := readMenus(changed.Version)
+		if unchanged.Version != changed.Version || unchanged.Units != nil || unchanged.Catalogs != nil {
+			t.Fatal("saving a draft reloaded menus")
+		}
+		directoryResponse := request("GET", "/api/rds", "", operator, 200).Body.String()
+		if strings.Contains(directoryResponse, `"catalogs"`) || strings.Contains(directoryResponse, `"units"`) {
+			t.Fatal("directory still contains menu data")
+		}
+		if _, err := db.Exec(`INSERT INTO materials(code,description,unit,source_unit) VALUES ('test-sap','Test ricambio','kg','KG');
+			INSERT INTO customs_codes(code,description,obsolete) VALUES ('test-current','Cavi',false),('test-old','Cavi',true)`); err != nil {
+			t.Fatal(err)
+		}
+		defer db.Exec(`DELETE FROM materials WHERE code='test-sap';
+			DELETE FROM customs_codes WHERE code IN ('test-current','test-old')`)
+		types := string(readMenus(changed.Version).Catalogs)
+		if !strings.Contains(types, "test-current") || strings.Contains(types, "test-old") {
+			t.Fatal("wrong customs menu")
+		}
+		var found struct {
+			Items []struct{ Code, Description, Unit string }
+		}
+		search := request("GET", "/api/rds/materials?q=RICAMBIO", "", operator, 200)
+		if err := json.Unmarshal(search.Body.Bytes(), &found); err != nil {
+			t.Fatal(err)
+		}
+		if len(found.Items) != 1 || found.Items[0].Code != "test-sap" || found.Items[0].Description != "Test ricambio" || found.Items[0].Unit != "kg" {
+			t.Fatal("missing material, description or normalized unit")
+		}
+		request("GET", "/api/rds/materials?q=test", "", admin, 404)
+		for _, kind := range []string{"materials", "customs_codes"} {
+			request("GET", "/api/tables/"+kind, "", admin, 200)
+			request("POST", "/api/tables/"+kind, "{}", admin, 405)
+		}
 		catalog := request("GET", "/api/rds/accounting", "", operator, 200)
 		if !strings.Contains(catalog.Body.String(), "U2") || !strings.Contains(catalog.Body.String(), "TEST-CUP") {
 			t.Fatal("missing CUP")
@@ -270,7 +379,7 @@ func TestDatabaseLogin(t *testing.T) {
 			}
 		}
 		list := request("GET", "/api/rds", "", operator, 200)
-		if err := json.Unmarshal(list.Body.Bytes(), &directory); err != nil || len(directory.Sites) != 1 {
+		if err := json.Unmarshal(list.Body.Bytes(), &directory); err != nil || len(directory.Sites) < 2 {
 			t.Fatal(list.Body.String())
 		}
 		created := request("POST", "/api/rds", body, operator, 201)
@@ -288,6 +397,11 @@ func TestDatabaseLogin(t *testing.T) {
 			t.Fatal(created.Body.String())
 		}
 		site := directory.Sites[0]
+		for _, candidate := range directory.Sites {
+			if candidate.Code == "TEST-SITE" {
+				site = candidate
+			}
+		}
 		year := draft.OpeningDate[:4]
 		if draft.Number != "RDS"+year+site.Code+site.NextByYear[year] {
 			t.Fatal("preview differs from assigned number")
@@ -300,7 +414,7 @@ func TestDatabaseLogin(t *testing.T) {
 		request("GET", path, "", operator, 200)
 		request("GET", path, "", admin, 404)
 		request("POST", "/api/rds", body, admin, 403)
-		if strings.Contains(request("GET", "/api/rds", "", admin, 200).Body.String(), draft.ID) {
+		if strings.Contains(request("POST", "/api/rds/query?offset=0&q="+draft.ID, "{}", admin, 200).Body.String(), draft.ID) {
 			t.Fatal("out-of-scope draft returned")
 		}
 		update := `{"siteId":"test-site","reason":"C/TO VENDITA","version":1}`
@@ -325,11 +439,102 @@ func TestDatabaseLogin(t *testing.T) {
 		if !strings.Contains(request("GET", path, "", operator, 200).Body.String(), "Rifiutata") {
 			t.Fatal("original changed")
 		}
-		if _, err := db.Exec("UPDATE rds_draft_access SET can_edit=false WHERE site_id='test-site'"); err != nil {
+		if _, err := db.Exec("UPDATE user_roles SET role_code='customs' WHERE username='created-test'"); err != nil {
 			t.Fatal(err)
 		}
 		request("PUT", path, update, operator, 403)
 		request("GET", path, "", operator, 200)
+	})
+	t.Run("site roles and packaging", func(t *testing.T) {
+		const endpoint = "/api/users/permissions?username=created-test"
+		request("GET", endpoint, "", operator, 403)
+		request("PUT", endpoint, "{}", operator, 403)
+		request("GET", endpoint, "", admin, 200)
+		if _, err := db.Exec("INSERT INTO rds_sites(id,name) VALUES ('role-test','Role test'),('other-test','Other test')"); err != nil {
+			t.Fatal(err)
+		}
+		defer db.Exec(`DELETE FROM rds_drafts WHERE site_id IN ('role-test','other-test');
+			DELETE FROM user_roles WHERE username='created-test';
+			DELETE FROM rds_sites WHERE id IN ('role-test','other-test')`)
+		checkMatrix := func(readable, writable string, consolidate bool) {
+			t.Helper()
+			var read, write string
+			var allowed bool
+			err := db.QueryRow(`SELECT string_agg(resource,',' ORDER BY resource),
+				coalesce(string_agg(resource,',' ORDER BY resource) FILTER (WHERE can_edit),''),
+				bool_or(can_consolidate)
+				FROM document_permissions WHERE username='created-test' AND site_id='role-test'`).Scan(&read, &write, &allowed)
+			if err != nil || read != readable || write != writable || allowed != consolidate {
+				t.Fatalf("unexpected access: %s %s %v (%v)", read, write, allowed, err)
+			}
+		}
+		const initial = `{"version":1,"roles":[{"role":"rds","responsible":true}]}`
+		request("PUT", endpoint, initial, admin, 200)
+		request("PUT", endpoint, initial, admin, 409)
+		checkMatrix("rds", "rds", false)
+		request("PUT", endpoint, `{"version":2,"roles":[{"sites":["missing"],"role":"urs"}]}`, admin, 400)
+		request("PUT", endpoint, `{"version":2,"roles":[{"role":"admin"}]}`, admin, 400)
+		request("PUT", endpoint, `{"version":2,"roles":[{"role":"rds","sites":["role-test"]}]}`, admin, 400)
+		request("PUT", endpoint, `{"version":2,"roles":[{"role":"urs","sites":[]}]}`, admin, 400)
+		request("PUT", endpoint, `{"version":2,"roles":[{"role":"rds"},{"role":"rds"}]}`, admin, 400)
+		other := request("POST", "/api/rds", `{"siteId":"other-test","reason":"C/TO VENDITA","recipient":"Outside"}`, operator, 201)
+		var outside struct{ ID string }
+		if err := json.Unmarshal(other.Body.Bytes(), &outside); err != nil {
+			t.Fatal(err)
+		}
+		const body = `{"siteId":"role-test","reason":"C/TO VENDITA","recipient":"Original"}`
+		res := request("POST", "/api/rds", body, operator, 201)
+		var draft struct{ ID string }
+		if err := json.Unmarshal(res.Body.Bytes(), &draft); err != nil {
+			t.Fatal(err)
+		}
+		path := "/api/rds/" + draft.ID
+		request("PUT", endpoint, `{"version":2,"roles":[{"sites":["role-test"],"role":"urs","responsible":true}]}`, admin, 200)
+		checkMatrix("cmr,ddc,ex,im,rds,stock", "cmr,ddc,stock", true)
+		request("GET", "/api/rds/"+outside.ID, "", operator, 404)
+		if strings.Contains(request("POST", "/api/rds/query?offset=0", "{}", operator, 200).Body.String(), outside.ID) {
+			t.Fatal("outside site visible")
+		}
+		var submit, consolidate bool
+		if err := db.QueryRow("SELECT can_submit,can_consolidate FROM rds_workflow_permissions WHERE username='created-test' AND draft_id=$1", draft.ID).Scan(&submit, &consolidate); err != nil || submit || consolidate {
+			t.Fatal("warehouse cannot submit or consolidate a draft", err)
+		}
+		request("POST", "/api/rds", body, operator, 403)
+		const update = `{"siteId":"role-test","version":1,"recipient":"Changed","boxes":[{"id":"box1"}]}`
+		request("PUT", path, update, operator, 403)
+		res = request("PUT", path+"/boxes", update, operator, 200)
+		if !strings.Contains(res.Body.String(), "Original") || !strings.Contains(res.Body.String(), "box1") || strings.Contains(res.Body.String(), "Changed") {
+			t.Fatal(res.Body.String())
+		}
+		request("PUT", path+"/boxes", update, operator, 409)
+		request("PUT", endpoint, `{"version":3,"roles":[{"role":"customs"}]}`, admin, 200)
+		checkMatrix("cmr,ddc,ex,im,rds,stock", "ex,im", false)
+		request("GET", "/api/rds/"+outside.ID, "", operator, 200)
+		request("GET", path, "", operator, 200)
+		request("PUT", path+"/boxes", update, operator, 403)
+		request("PUT", endpoint, `{"version":4,"roles":[]}`, admin, 200)
+		request("GET", path, "", operator, 404)
+		request("PUT", endpoint, `{"version":5,"roles":[{"role":"rds"},{"role":"urs","sites":["role-test"],"responsible":true},{"role":"customs"}]}`, admin, 200)
+		if _, err := db.Exec("INSERT INTO rds_sites(id,name) VALUES ('future-test','Future')"); err != nil {
+			t.Fatal(err)
+		}
+		defer db.Exec("DELETE FROM rds_sites WHERE id='future-test'")
+		for _, site := range []string{"role-test", "other-test", "future-test"} {
+			var create, pack, desk, customs bool
+			err := db.QueryRow(`SELECT can_create,can_pack,responsible,EXISTS(
+				SELECT FROM document_permissions WHERE username=$1 AND site_id=$2 AND resource='im' AND can_edit
+			) FROM rds_access WHERE username=$1 AND site_id=$2`, "created-test", site).Scan(&create, &pack, &desk, &customs)
+			if err != nil || !create || !customs || desk || pack != (site == "role-test") {
+				t.Fatalf("combined roles at %s: %v %v %v %v %v", site, create, pack, desk, customs, err)
+			}
+		}
+		if err := db.QueryRow("SELECT can_submit,can_consolidate FROM rds_workflow_permissions WHERE username='created-test' AND draft_id=$1", draft.ID).Scan(&submit, &consolidate); err != nil || !submit || consolidate {
+			t.Fatal("only submission is allowed for a draft", err)
+		}
+		var ok bool
+		if err := db.QueryRow(`SELECT EXISTS(SELECT FROM permission_audit WHERE actor='admin' AND username='created-test' AND version=5 AND after_roles='[]')`).Scan(&ok); err != nil || !ok {
+			t.Fatal("missing audit", err)
+		}
 	})
 	request("DELETE", "/api/session", "", admin, 200)
 	for _, account := range []struct {

@@ -4,18 +4,12 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/json"
-	"errors"
+	"io"
 	"mime"
 	"net/http"
 	"strings"
 	"unicode/utf8"
 )
-
-type userGroup struct {
-	ID      int    `json:"id"`
-	Name    string `json:"name"`
-	IsAdmin bool   `json:"isAdmin"`
-}
 
 func (a auth) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -33,31 +27,26 @@ func (a auth) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-func (a auth) listGroups(w http.ResponseWriter, r *http.Request) {
-	groups, err := listRows(r, a.db, "SELECT id, name, is_admin FROM user_groups ORDER BY name",
-		func(rows *sql.Rows, group *userGroup) error {
-			return rows.Scan(&group.ID, &group.Name, &group.IsAdmin)
-		})
-	if err != nil {
-		http.Error(w, "Groups unavailable", http.StatusServiceUnavailable)
-		return
-	}
-	writeJSON(w, http.StatusOK, groups)
-}
-
 type account struct {
-	Username string `json:"username"`
-	Groups   string `json:"groups"`
+	Username string   `json:"username"`
+	IsAdmin  bool     `json:"isAdmin"`
+	Roles    []string `json:"roles"`
+	Sites    string   `json:"sites"`
 }
 
 func (a auth) listUsers(w http.ResponseWriter, r *http.Request) {
 	users, err := listRows(r, a.db, `
-		SELECT u.username, COALESCE(string_agg(g.name, ', ' ORDER BY g.name), '')
-		FROM app_users u LEFT JOIN user_group_memberships m USING (username)
-		LEFT JOIN user_groups g ON g.id = m.group_id
-		GROUP BY u.username ORDER BY u.username
+		SELECT u.username, u.is_admin,
+			array_to_json(ARRAY(SELECT role_code FROM user_roles WHERE username=u.username ORDER BY role_code)),
+			COALESCE((SELECT string_agg(name, ', ' ORDER BY name) FROM rds_sites s
+				WHERE EXISTS (SELECT FROM user_urs_sites a WHERE a.username=u.username AND a.site_id=s.id)), '')
+		FROM app_users u ORDER BY u.username
 	`, func(rows *sql.Rows, user *account) error {
-		return rows.Scan(&user.Username, &user.Groups)
+		var roles []byte
+		if err := rows.Scan(&user.Username, &user.IsAdmin, &roles, &user.Sites); err != nil {
+			return err
+		}
+		return json.Unmarshal(roles, &user.Roles)
 	})
 	if err != nil {
 		http.Error(w, "Users unavailable", http.StatusServiceUnavailable)
@@ -96,42 +85,51 @@ func readManagementJSON(w http.ResponseWriter, r *http.Request, payload any) boo
 	return true
 }
 
-func (a auth) createGroup(w http.ResponseWriter, r *http.Request) {
-	var group userGroup
-	if !readManagementJSON(w, r, &group) {
-		return
+func strictInput(w http.ResponseWriter, r *http.Request, payload any) bool {
+	media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	decoder.DisallowUnknownFields()
+	if media != "application/json" || decoder.Decode(payload) != nil || decoder.Decode(new(any)) != io.EOF {
+		problem(w, 400, "invalid", "Configurazione non valida.")
+		return false
 	}
-	group.Name = strings.TrimSpace(group.Name)
-	if group.Name == "" || utf8.RuneCountInString(group.Name) > 100 || strings.ContainsRune(group.Name, 0) {
-		http.Error(w, "Invalid group name", http.StatusBadRequest)
-		return
+	return true
+}
+
+// Recheck the actor under a row lock so a concurrent revocation cannot authorize a later write.
+func (a auth) adminWrite(w http.ResponseWriter, r *http.Request) (*sql.Tx, string) {
+	actor, err := a.currentIdentity(r)
+	if err != nil || !actor.IsAdmin {
+		http.Error(w, "Admin required", 403)
+		return nil, ""
 	}
-	group.IsAdmin = false
-	err := a.db.QueryRowContext(r.Context(), `
-		INSERT INTO user_groups (name) VALUES ($1) ON CONFLICT (name) DO NOTHING RETURNING id
-	`, group.Name).Scan(&group.ID)
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		http.Error(w, "Group already exists", http.StatusConflict)
-	case err != nil:
-		http.Error(w, "Group creation unavailable", http.StatusServiceUnavailable)
-	default:
-		writeJSON(w, http.StatusCreated, group)
+	tx, err := a.db.BeginTx(r.Context(), nil)
+	if err != nil {
+		http.Error(w, "Database unavailable", 503)
+		return nil, ""
 	}
+	var admin bool
+	err = tx.QueryRowContext(r.Context(), "SELECT is_admin FROM app_users WHERE username=$1 FOR SHARE", actor.Username).Scan(&admin)
+	if err != nil || !admin {
+		tx.Rollback()
+		http.Error(w, "Admin required", 403)
+		return nil, ""
+	}
+	return tx, actor.Username
 }
 
 func (a auth) createUser(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Username string `json:"username"`
 		Password string `json:"password"`
-		GroupIDs []int  `json:"groupIds"`
+		IsAdmin  bool   `json:"isAdmin"`
 	}
-	if !readManagementJSON(w, r, &input) {
+	if !strictInput(w, r, &input) {
 		return
 	}
 	input.Username = strings.TrimSpace(input.Username)
 	if input.Username == "" || len(input.Username) > 128 || strings.ContainsRune(input.Username, 0) ||
-		utf8.RuneCountInString(input.Password) < 8 || len(input.Password) > 1024 || len(input.GroupIDs) == 0 {
+		utf8.RuneCountInString(input.Password) < 8 || len(input.Password) > 1024 {
 		http.Error(w, "Invalid user data", http.StatusBadRequest)
 		return
 	}
@@ -146,33 +144,28 @@ func (a auth) createUser(w http.ResponseWriter, r *http.Request) {
 	salt := make([]byte, 16)
 	_, _ = rand.Read(salt)
 	hash := passwordHash(input.Password, salt)
-	var validGroups, created bool
-	err := a.db.QueryRowContext(r.Context(), `
-		WITH requested AS (
-			SELECT DISTINCT unnest($4::integer[]) AS id
-		), selected AS (
-			SELECT g.id, g.is_admin FROM user_groups g JOIN requested USING (id)
-		), validation AS (
-			SELECT count(*) = (SELECT count(*) FROM requested) AS valid,
-				COALESCE(bool_or(is_admin), false) AS is_admin FROM selected
-		), inserted AS (
-			INSERT INTO app_users (username, password_salt, password_hash, is_admin)
-			SELECT $1, $2, $3, is_admin FROM validation WHERE valid
-			ON CONFLICT (username) DO NOTHING RETURNING username
-		), memberships AS (
-			INSERT INTO user_group_memberships (username, group_id)
-			SELECT inserted.username, selected.id FROM inserted CROSS JOIN selected
-		)
-		SELECT valid, EXISTS (SELECT 1 FROM inserted) FROM validation
-	`, input.Username, salt, hash, input.GroupIDs).Scan(&validGroups, &created)
-	switch {
-	case err != nil:
-		http.Error(w, "User creation unavailable", http.StatusServiceUnavailable)
-	case !validGroups:
-		http.Error(w, "Unknown group", http.StatusBadRequest)
-	case !created:
-		http.Error(w, "Username already exists", http.StatusConflict)
-	default:
-		writeJSON(w, http.StatusCreated, map[string]string{"username": input.Username})
+	ctx := r.Context()
+	tx, actor := a.adminWrite(w, r)
+	if tx == nil {
+		return
 	}
+	defer tx.Rollback()
+	unavailable := func() { http.Error(w, "User creation unavailable", 503) }
+	result, err := tx.ExecContext(ctx, `INSERT INTO app_users(username,password_salt,password_hash,is_admin)
+		VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING`, input.Username, salt, hash, input.IsAdmin)
+	if err != nil {
+		unavailable()
+		return
+	}
+	if n, _ := result.RowsAffected(); n == 0 {
+		http.Error(w, "Username already exists", 409)
+		return
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO permission_audit(username,actor,version,before_roles,after_roles,after_admin)
+		SELECT username,$2,permission_version,'[]','[]',is_admin FROM app_users WHERE username=$1`, input.Username, actor)
+	if err != nil || tx.Commit() != nil {
+		unavailable()
+		return
+	}
+	writeJSON(w, 201, map[string]string{"username": input.Username})
 }

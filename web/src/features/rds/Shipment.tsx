@@ -20,7 +20,7 @@ import {
 } from "./DraftFields";
 import { additionalFields, approverFields, boxFields, lineFields, shipmentFields } from "./fields";
 import type { Site } from "./types";
-import { Accounting } from "./Accounting";
+import { Accounting, accountingDefaults } from "./Accounting";
 import { CatalogPicker } from "../../shared/catalog/CatalogPicker";
 import app from "../../App.module.css";
 import s from "./Shipment.module.css";
@@ -77,7 +77,8 @@ export function Shipment ({
 		});
 		return () => cancelAnimationFrame(timer);
 	}, [issue]);
-	const disabled = !editable || busy;
+	const canEditSection = editable || (tab === "boxes" && record?.actions.includes("pack"));
+	const disabled = !canEditSection || busy;
 
 	function switchTab (section: Section) {
 		select(section);
@@ -85,7 +86,7 @@ export function Shipment ({
 	}
 
 	function addLine () {
-		materials.append({ ...emptyLine, id: crypto.randomUUID() }, { shouldFocus: false });
+		materials.append({ ...emptyLine, ...accountingDefaults(data), id: crypto.randomUUID() }, { shouldFocus: false });
 		select("lines");
 		open(lines.length);
 	}
@@ -138,7 +139,7 @@ export function Shipment ({
 							{display(cost)} {data.currency}
 						</strong>
 					</p>
-					<Audit data={record}/>
+					{(tab !== "lines" || record?.createdAt) && <Audit data={record}/>}
 				</>
 			}
 		>
@@ -199,7 +200,7 @@ export function Shipment ({
 				<>
 					<div className={s.summary}>
 						<h2>{tab === "lines" ? "Materiali" : "Colli e imballi"}</h2>
-						{editable && (
+						{canEditSection && (
 							<button
 								type="button"
 								className={app.outline}
@@ -226,7 +227,7 @@ export function Shipment ({
 							Torna alla lista
 						</button>
 						{box && <h2>Collo {detail + 1}</h2>}
-						{editable && (
+						{canEditSection && (
 							<button
 								type="button"
 								disabled={busy || assigned}
@@ -256,24 +257,18 @@ export function Shipment ({
 						<GroupsForm
 							groups={line ? lineFields : boxFields}
 							prefix={(line ? "lines." : "boxes.") + detail + "."}
-							index={detail}
+							index={line ? undefined : detail}
 						/>
 						{line && <Accounting index={detail}/>}
 					</fieldset>
-					{line && (
-						<div className={s.summary}>
-							Peso netto totale (kg) <strong>{display(product(line.unitWeight, line.quantity))}</strong>{" "}
-							Valore totale <strong>{display(product(line.unitValue, line.quantity))}</strong>
-						</div>
-					)}
-					<Audit data={line || box}/>
+					{(!line || line.createdAt) && <Audit data={line || box}/>}
 				</>
 			)}
 			{tab === "approvers" && (
 				<>
 					<div className={s.summary}>
 						<h2>Approvatori</h2>
-						{editable && (
+						{canEditSection && (
 							<button
 								type="button"
 								className={app.outline}
@@ -289,7 +284,7 @@ export function Shipment ({
 						<fieldset key={a.id} className={s.section} disabled={disabled}>
 							<legend>Approvatore {i + 1}</legend>
 							<GroupsForm groups={approverFields} prefix={"approvers." + i + "."} sites={sites} index={i}/>
-							{editable && (
+							{canEditSection && (
 								<button type="button" onClick={() => approvals.remove(i)}>
 									<Trash2/>
 									Rimuovi approvatore

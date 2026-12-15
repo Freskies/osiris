@@ -41,7 +41,17 @@ func (a auth) tableRequest(w http.ResponseWriter, r *http.Request, selections ma
 			return
 		}
 		args = []any{user.Username}
-		source = `SELECT id AS code,name,short_code,can_edit FROM rds_sites JOIN rds_draft_access ON site_id=id WHERE username=$1`
+		source = `SELECT id AS code,name,short_code,can_edit FROM rds_sites JOIN rds_access ON site_id=id WHERE username=$1`
+	case "materials", "customs_codes":
+		if r.Method != "GET" && selections == nil {
+			http.Error(w, "Read only", http.StatusMethodNotAllowed)
+			return
+		}
+		if kind == "materials" {
+			source = "SELECT code,description AS name,source_unit,status FROM materials"
+		} else {
+			source = "SELECT code,description AS name,coalesce(obsolete,false) AS obsolete FROM customs_codes"
+		}
 	case "countries":
 		source = "SELECT code,name FROM countries"
 	case "parties":
@@ -160,7 +170,7 @@ func (a auth) tableRequest(w http.ResponseWriter, r *http.Request, selections ma
 			http.Error(w, "Forbidden", 403)
 			return
 		}
-		stmt = `UPDATE rds_sites SET name=$3 WHERE id=$2 AND EXISTS(SELECT FROM rds_draft_access WHERE site_id=$2 AND username=$1 AND can_edit)`
+		stmt = `UPDATE rds_sites SET name=$3 WHERE id=$2 AND EXISTS(SELECT FROM rds_access WHERE site_id=$2 AND username=$1 AND can_edit)`
 		args = append(args, row.Code, row.Name)
 	case "units":
 		args = []any{row.Code, row.Name}

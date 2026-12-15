@@ -27,6 +27,7 @@ import { authProvider, type Identity, Login, Logo } from "./features/auth/Sessio
 import { UserManagement } from "./features/users/UserManagement";
 import { Desk } from "./features/desk/Desk";
 import type { Directory } from "./features/rds/types";
+import { useRdsCatalogs } from "./features/rds/useRdsCatalogs";
 import { Editor } from "./features/rds/Editor";
 import styles from "./App.module.css";
 import "@fontsource-variable/inter/index.css";
@@ -56,7 +57,8 @@ function Workspace ({ user, logout, locked }: { user: Identity; logout: () => vo
 	});
 	const directory = query.data?.data;
 	const hasSites = !!directory?.sites.length;
-	const count = directory?.items.filter((row) => row.requester === user.username).length;
+	const count = directory?.deskCount;
+	const menus = useRdsCatalogs(user.username, !locked && hasSites && pathname.startsWith("/rds/"));
 	return (
 		<div className={styles.shell} data-compact={compact}>
 			<aside className={styles.sidebar}>
@@ -119,8 +121,7 @@ function Workspace ({ user, logout, locked }: { user: Identity; logout: () => vo
 						element={
 							user.isAdmin ? (
 								<section className={styles.admin}>
-									<h1>Gestione utenti</h1>
-									<UserManagement/>
+									<UserManagement refresh={() => void query.refetch()}/>
 								</section>
 							) : (
 								<p role="alert">Accesso non consentito.</p>
@@ -134,18 +135,24 @@ function Workspace ({ user, logout, locked }: { user: Identity; logout: () => vo
 							element={
 								directory ? path !== "/" && !hasSites ? (
 									<p role="alert">Nessun sito autorizzato.</p>
-								) : path === "/rds/:id" ? (
+								) : path === "/rds/:id" ? menus.data ? (
 									<Editor
 										key={pathname}
-										catalogs={directory.catalogs ?? {}}
-										units={directory.units ?? []}
+										catalogs={menus.data.catalogs ?? {}}
+										units={menus.data.units ?? []}
 										sites={directory.sites}
 										user={user.username}
 										refresh={() => void query.refetch()}
 										locked={locked}
 									/>
+								) : menus.isError ? (
+									<button onClick={() => void menus.refetch()}>Caricamento dei menu non riuscito.
+										Riprova</button>
 								) : (
-									<Desk directory={directory} user={user.username} list={path === "/rds"}/>
+									<p>Caricamento dei menu…</p>
+								) : (
+									<Desk key={path} locked={locked} directory={directory} user={user.username}
+									      list={path === "/rds"}/>
 								) : (
 									query.isError ? (
 										<button onClick={() => void query.refetch()}>Caricamento non riuscito. Riprova</button>
