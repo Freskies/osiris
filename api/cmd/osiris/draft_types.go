@@ -72,10 +72,11 @@ type parcel struct {
 	Contents       map[string]string `json:"contents"`
 }
 type approver struct {
-	Sequence string `json:"sequence"`
-	Division string `json:"division"`
-	Role     string `json:"role"`
-	Username string `json:"username"`
+	Sites    []string `json:"sites,omitempty"`
+	Sequence string   `json:"sequence"`
+	Division string   `json:"division"`
+	Role     string   `json:"role"`
+	Username string   `json:"username"`
 }
 type draftBody struct {
 	OpeningDate string `json:"openingDate"`

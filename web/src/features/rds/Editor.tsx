@@ -1,4 +1,6 @@
-import { useEffect, useState, useRef } from "react";
+import layout from "../../shared/practice/Practice.module.css";
+import { Ban, CopyPlus } from "lucide-react";
+import { useId, useEffect, useState, useRef } from "react";
 import { useForm, FormProvider } from "react-hook-form";
 import { useNavigate, useParams } from "react-router";
 import { PracticeForm } from "../../shared/practice/PracticeForm";
@@ -8,6 +10,7 @@ import { dataProvider } from "../../dataProvider";
 import s from "../../App.module.css";
 
 import {
+	assignments,
 	DraftContext,
 	editableRow,
 	serverIssue,
@@ -44,10 +47,13 @@ export function Editor ({
 	const navigate = useNavigate();
 	const [record, setRecord] = useState<RecordData>();
 
+	const [required, setRequired] = useState<Record<string, string>>();
 	const [issue, setIssue] = useState<Issue>();
 	const [message, setMessage] = useState("");
 	const [conflict, setConflict] = useState(false);
 	const [denied, deny] = useState(false);
+	const confirmation = useRef<HTMLDialogElement>(null);
+	const titleId = useId();
 	const saving = useRef(false);
 	const methods = useForm<Values>({
 		defaultValues: {
@@ -102,37 +108,46 @@ export function Editor ({
 		};
 	}, [locked, url, isDirty, record?.version, reset, fresh, packing]);
 
-	const revise = handleSubmit(async () => {
-		if (!record?.actions.includes("revise") || locked || saving.current) return;
+	const perform = (action: "cancel" | "revise") => handleSubmit(async () => {
+		if (!record?.actions.includes(action) || locked || saving.current) return;
 		saving.current = true;
 		try {
 			const { data } = await dataProvider.custom!<RecordData>({
-				url: url + "/revisions",
+				url: url + (action === "cancel" ? "/cancel" : "/revisions"),
 				method: "post",
 				payload: { siteId: record.siteId, version: record.version },
 			});
 			refresh();
-			navigate(data.self);
+			if (action === "revise") navigate(data.self);
+			else {
+				reset(values(data));
+				setRecord(data);
+				setMessage("");
+				setConflict(false);
+				setIssue(undefined);
+				setRequired(undefined);
+			}
 		} catch (e) {
-			setMessage((e as Error).message || "Creazione della revisione non riuscita.");
+			setMessage((e as Error).message || "Operazione non riuscita.");
 			void authProvider.onError(e as { statusCode?: number });
 		} finally {
 			saving.current = false;
 		}
-	});
-	const save = (returnTo?: string) => handleSubmit(async (data) => {
-		if (!editable || locked || saving.current || denied) return;
+	})();
+	const cancellable = record?.actions.includes("cancel");
+	const revisable = record?.actions.includes("revise");
+	const ready = editable && !packing && methods.watch("lines").length > 0 &&
+		methods.watch("approvers").some((row) => !row.separator && (row.username.trim() || (row.role && (row.role !== "urs" || row.sites?.length || row.division))));
+	const save = (returnTo?: string, submit = false) => handleSubmit(async (data) => {
+		if (!editable || locked || saving.current || denied || confirmation.current?.open) return;
 		setIssue(undefined);
 		setMessage("");
-		if (!allowed.some((site) => site.id === data.siteId)) {
+		setRequired(undefined);
+		if (!submit && !allowed.some((site) => site.id === data.siteId)) {
 			setIssue({ name: "siteId", message: "Seleziona il sito della spedizione." });
 			return;
 		}
-		if (!packing && !data.openingDate) {
-			setIssue({ name: "openingDate", message: "Inserisci la data di apertura." });
-			return;
-		}
-		if (!packing && !data.reason.trim()) {
+		if (!submit && !packing && !data.reason.trim()) {
 			setIssue({ name: "reason", message: "Seleziona la causale della spedizione." });
 			return;
 		}
@@ -143,7 +158,7 @@ export function Editor ({
 			return;
 		}
 		const invalid = allocationError(data);
-		if (invalid) {
+		if (invalid && !submit) {
 			setIssue(invalid);
 			return;
 		}
@@ -159,6 +174,8 @@ export function Editor ({
 					version: record?.version,
 				} : {
 					...draft,
+					approvers: assignments(data.approvers),
+					submit: submit || undefined,
 					currencyName: draft.currencyName ||
 						catalogs.currencies?.find(({ code }) => code === draft.currency)?.name || "",
 					contact: data.contact.trim(),
@@ -181,9 +198,11 @@ export function Editor ({
 			const failure = e as {
 				message?: string;
 				statusCode: number;
-				response?: { data?: { fieldErrors?: Record<string, string> } };
+				response?: { data?: { code?: string; fieldErrors?: Record<string, string> } };
 			};
-			const field = serverIssue(data, failure.response?.data?.fieldErrors);
+			const problem = failure.response?.data;
+			if (problem?.code === "required_fields") setRequired(problem.fieldErrors ?? {});
+			const field = serverIssue(data, problem?.fieldErrors);
 			if (field) {
 				setIssue(field);
 				return;
@@ -208,7 +227,8 @@ export function Editor ({
 	if (!fresh && !record) return <p>{message || "Caricamento…"}</p>;
 	return (
 		<FormProvider {...methods}>
-			<DraftContext.Provider value={{ catalogs, units, issue }}>
+			<DraftContext.Provider
+				value={{ catalogs, units, issue: required ? undefined : issue, focus: issue, required }}>
 				<PracticeForm
 					title={record?.number ?? preview}
 					status={record?.status ?? "Bozza"}
@@ -232,15 +252,43 @@ export function Editor ({
 								? "Seleziona il sito per vedere il progressivo"
 								: "Numero provvisorio fino al salvataggio"
 					}
-					actions={
-						record?.actions.includes("revise") && (
-							<button type="button" className={s.primary} disabled={isSubmitting} onClick={revise}>
-								Crea nuova revisione
-							</button>
-						)
-					}
+					actions={(ready || revisable || cancellable) && <>
+						{ready && <button type="button" className={s.primary} disabled={isSubmitting || locked}
+						                  onClick={() => save(undefined, true)}>
+							Invia in firma
+						</button>}
+						{revisable && <button type="button" className={s.primary} disabled={isSubmitting || locked}
+						                      onClick={() => void perform("revise")}>
+							<CopyPlus/> Crea nuova RdS in bozza
+						</button>}
+						{cancellable && <button type="button" className={s.outline} disabled={isSubmitting || locked}
+						                        onClick={() => confirmation.current?.showModal()}>
+							<Ban/> Annulla RdS
+						</button>}
+					</>}
 					alerts={
 						<>
+							{cancellable &&
+								<dialog ref={confirmation} className={layout.confirmation} aria-labelledby={titleId}>
+									<h2 id={titleId}>Sei sicuro di voler annullare la RdS {record?.number}?</h2>
+									<p>L’annullamento è irreversibile. Le firme e l’eventuale approvazione perderanno
+										validità.</p>
+									{isDirty && <p>Perderai anche le modifiche non salvate.</p>}
+									<div>
+										<button type="button" onClick={() => confirmation.current?.close()}>Torna alla RdS
+										</button>
+										<button type="button" className={s.primary} disabled={isSubmitting || locked}
+										        onClick={() => {
+											        confirmation.current?.close();
+											        void perform("cancel");
+										        }}>Conferma annullamento
+										</button>
+									</div>
+								</dialog>}
+							{record?.status === "Annullata" &&
+								<p role="status">RdS annullata. Le eventuali firme non sono più valide.</p>}
+							{Object.values(record?.decisions ?? {}).map(({ reason, signer }, i) =>
+								reason && <p key={i} role="alert">Rifiutata da {signer} · {reason}</p>)}
 							{packing && <p>Puoi modificare solo la sezione Colli / Imballi.</p>}
 							{message && <p role="alert">{message}</p>}
 							{conflict && (

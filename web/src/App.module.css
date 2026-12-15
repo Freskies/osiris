@@ -223,7 +223,11 @@ footer,
 
 @media (min-width: 851px) {
 	.shell[data-compact="true"] .group {
-		display: none;
+		block-size: 0;
+		overflow: hidden;
+		margin: 8px 4px;
+		padding: 0;
+		border-block-start: 1px solid #b6c5dc;
 	}
 }
 

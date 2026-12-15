@@ -3,6 +3,7 @@ export type Site = {
 	name: string;
 	canCreate: boolean;
 	responsible: boolean;
+	ursResponsible?: boolean;
 	code: string;
 	nextByYear: Record<string, string> | null;
 };
@@ -33,4 +34,4 @@ export type Catalogs = {
 	countries?: (Option & { alias?: string })[];
 	phones?: (Option & { prefix: string; alias?: string })[];
 };
-export type Directory = { sites: Site[]; deskCount: number };
+export type Directory = { sites: Site[]; deskCount: number; approvalCount?: number };

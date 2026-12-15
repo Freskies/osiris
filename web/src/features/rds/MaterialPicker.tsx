@@ -6,6 +6,7 @@ type Material = { code: string; description: string; unit: string | null };
 
 type Props = {
 	name: string;
+	invalid: boolean;
 	label: string;
 	value: string;
 	onSelect: (material?: Material) => void;

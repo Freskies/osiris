@@ -28,6 +28,7 @@ import { UserManagement } from "./features/users/UserManagement";
 import { Desk } from "./features/desk/Desk";
 import type { Directory } from "./features/rds/types";
 import { useRdsCatalogs } from "./features/rds/useRdsCatalogs";
+import { Approvals } from "./features/rds/Approvals";
 import { Editor } from "./features/rds/Editor";
 import styles from "./App.module.css";
 import "@fontsource-variable/inter/index.css";
@@ -53,11 +54,16 @@ function Workspace ({ user, logout, locked }: { user: Identity; logout: () => vo
 	const { query } = useCustom<Directory>({
 		url: "/api/rds",
 		method: "get",
-		queryOptions: { queryKey: ["rds", "directory", user.username], retry: false, enabled: !locked },
+		queryOptions: {
+			queryKey: ["rds", "directory", user.username],
+			refetchInterval: 30000,
+			retry: false,
+			enabled: !locked
+		},
 	});
 	const directory = query.data?.data;
 	const hasSites = !!directory?.sites.length;
-	const count = directory?.deskCount;
+	const count = (directory?.deskCount ?? 0) + (directory?.approvalCount ?? 0);
 	const menus = useRdsCatalogs(user.username, !locked && hasSites && pathname.startsWith("/rds/"));
 	return (
 		<div className={styles.shell} data-compact={compact}>
@@ -79,7 +85,9 @@ function Workspace ({ user, logout, locked }: { user: Identity; logout: () => vo
 					</NavLink>
 					<Pending icon={Bot} label="Aiuto"/>
 					<Group title="RDS">
-						<Pending icon={ClipboardCheck} label="Approvazioni"/>
+						<NavLink to="/approvazioni" title="Approvazioni">
+							<ClipboardCheck/><span>Approvazioni</span>
+						</NavLink>
 						{hasSites ? <NavLink to="/rds" title="Richieste di Spedizione">
 							<FileText/><span>Richieste di Spedizione</span>
 						</NavLink> : <Pending icon={FileText} label="Richieste di Spedizione"/>}
@@ -114,6 +122,8 @@ function Workspace ({ user, logout, locked }: { user: Identity; logout: () => vo
 			</aside>
 			<main className={styles.main}>
 				<Routes>
+					<Route path="/approvazioni" element={<Approvals locked={locked} user={user.username}
+					                                                refresh={() => void query.refetch()}/>}/>
 					<Route path="/admin/tabelle"
 					       element={user.isAdmin ? <Tables/> : <p role="alert">Accesso non consentito.</p>}/>
 					<Route
@@ -152,7 +162,7 @@ function Workspace ({ user, logout, locked }: { user: Identity; logout: () => vo
 									<p>Caricamento dei menu…</p>
 								) : (
 									<Desk key={path} locked={locked} directory={directory} user={user.username}
-									      list={path === "/rds"}/>
+									      refresh={() => void query.refetch()} list={path === "/rds"}/>
 								) : (
 									query.isError ? (
 										<button onClick={() => void query.refetch()}>Caricamento non riuscito. Riprova</button>

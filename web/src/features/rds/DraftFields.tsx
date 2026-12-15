@@ -43,9 +43,28 @@ export type Values = Merge<Fields<typeof headerFields>> &
 	siteId: string;
 	lines: Line[];
 	boxes: Box[];
-	approvers: Fields<typeof approverFields>[];
+	approvers: Approver[];
 };
-export type RecordData = Values & Row & AuditData;
+export type Approver = Fields<typeof approverFields> & { sequence?: string; separator?: boolean; sites?: string[] };
+export type RecordData = Values & Row & AuditData & {
+	decisions?: Record<number, { signer: string; reason?: string }>;
+};
+
+export const separator: Approver = { separator: true, username: "", division: "", role: "" };
+
+export function assignments (rows: Approver[]) {
+	let stage = 0;
+	let start = true;
+	return rows.flatMap(({ separator, username, role, division, sites }) => {
+		if (separator) {
+			start = true;
+			return [];
+		}
+		if (start) stage++;
+		start = false;
+		return [{ username, role, division, sites, sequence: String(stage) }];
+	});
+}
 
 export function defaults<T extends Groups> (groups: T) {
 	return Object.fromEntries(
@@ -84,7 +103,41 @@ export const DraftContext = createContext<{
 	catalogs: Catalogs;
 	units: Unit[];
 	issue?: Issue;
+	focus?: Issue;
+	required?: Record<string, string>;
 }>({ catalogs: {}, units: [] });
+
+// Match server paths by stable ID, including after a row is removed.
+export function missingFields (data: Values, required?: Record<string, string>) {
+	const missing = new Set<string>();
+	if (!required) return missing;
+	const indexes = new Map(data.lines.map((line, index) => [line.id, index]));
+	for (const path of Object.keys(required)) {
+		const [section, id, key] = path.split(".");
+		if (section !== "lines") {
+			const field = section === "country" ? "countryCode" : section as keyof Values;
+			if (!String(data[field] ?? "").trim()) missing.add(path);
+			continue;
+		}
+		const index = indexes.get(id);
+		if (index === undefined) continue;
+		const line = data.lines[index];
+		if ((key === "project" || key === "costCenter") && (line.project.trim() || line.costCenter.trim())) continue;
+		const parent = Object.keys(pairedFields).find((field) => pairedFields[field] === key);
+		if (parent) {
+			const enabled = line[parent as keyof typeof line];
+			if (!enabled || enabled === "No") continue;
+		}
+		const field = key === "origin" ? "originCode" : key as keyof Line;
+		const value = String(line[field] ?? "").trim();
+		if (!value || ((key === "dangerous" || key === "xray") && !["Sì", "No"].includes(value))) {
+			missing.add("lines." + index + "." + key);
+		}
+	}
+	return missing;
+}
+
+export const MissingContext = createContext(new Set<string>());
 
 export function quantityLabel (value: string, unit: string) {
 	return !value ? "—" : !unit || unit === "NR" ? value : value + " " + unit;
@@ -92,7 +145,17 @@ export function quantityLabel (value: string, unit: string) {
 
 export function serverIssue (data: Values, fields?: Record<string, string>): Issue | undefined {
 	if (!fields) return;
-	const entry = Object.entries(fields)[0];
+	const entries = Object.entries(fields);
+	let entry = entries.find(([path]) => path === "siteId") ??
+		entries.find(([path]) => !path.startsWith("lines."));
+	if (!entry) {
+		// UUIDs in the JSON response are sorted by key, not by the operator's row order.
+		const rows = new Map(entries.map((item) => [item[0].split(".")[1], item]));
+		for (const line of data.lines) {
+			entry = rows.get(line.id);
+			if (entry) break;
+		}
+	}
 	if (!entry) return;
 	const [path, message] = entry;
 	const parts = path.split(".");
@@ -122,7 +185,9 @@ export function values (row: RecordData): Values {
 		siteId: row.siteId,
 		lines: row.lines.map((line) => ({ ...emptyLine, ...line })),
 		boxes: row.boxes ?? [],
-		approvers: row.approvers ?? [],
+		approvers: (row.approvers ?? []).flatMap((person, i, rows) =>
+			i && person.sequence !== rows[i - 1].sequence ? [separator, person] : [person],
+		),
 	};
 }
 
@@ -156,6 +221,7 @@ export function Audit ({ data }: { data?: AuditData }) {
 }
 
 function MaterialDetail ({ path }: { path: `lines.${number}` }) {
+	const missing = useContext(MissingContext);
 	const { units, issue } = useContext(DraftContext);
 	const { watch, register, setValue } = useFormContext<Values>();
 	const { quantity, unit, unitWeight, unitValue } = watch(path);
@@ -172,7 +238,7 @@ function MaterialDetail ({ path }: { path: `lines.${number}` }) {
 				{...register(name)}
 				inputMode="decimal"
 				aria-label={fields[key][0]}
-				aria-invalid={error?.name === name || undefined}
+				aria-invalid={missing.has(name) || error?.name === name || undefined}
 				aria-describedby={error?.name === name ? "field-error" : undefined}
 			/>
 		);
@@ -204,7 +270,7 @@ function MaterialDetail ({ path }: { path: `lines.${number}` }) {
 					clearable={false}
 					entries={units.map(({ code, label }) => ({ code, label: code, description: label }))}
 					value={unit}
-					invalid={error?.name === unitName}
+					invalid={missing.has(unitName) || error?.name === unitName}
 					onSelect={(code) => setValue(unitName, code, { shouldDirty: true })}
 				/>
 			</div>
@@ -241,6 +307,7 @@ export function GroupsForm ({
 	sites?: Site[];
 	index?: number;
 }) {
+	const missing = useContext(MissingContext);
 	const { catalogs, issue } = useContext(DraftContext);
 	const { register, watch, setValue } = useFormContext<Values>();
 	const options: Record<string, Entry[]> = {
@@ -270,6 +337,7 @@ export function GroupsForm ({
 							if (type === "material") {
 								return (
 									<MaterialPicker
+										invalid={missing.has(name) || issue?.name === name}
 										key={name}
 										name={name}
 										label={label}
@@ -309,6 +377,7 @@ export function GroupsForm ({
 											<CatalogPicker
 												name={name}
 												label={label}
+												invalid={missing.has(name) || issue?.name === name}
 												placeholder="Seleziona"
 												entries={options.choice}
 												value={String(value || "")}
@@ -325,7 +394,7 @@ export function GroupsForm ({
 											aria-label={hint}
 											placeholder={hint}
 											inputMode={kind === "decimal" ? "decimal" : undefined}
-											aria-invalid={invalid || undefined}
+											aria-invalid={missing.has(detailName) || invalid || undefined}
 											aria-describedby={invalid ? "field-error" : undefined}
 										/>
 										{invalid && <span className={s.fieldError} id="field-error">{issue.message}</span>}
@@ -333,7 +402,8 @@ export function GroupsForm ({
 								);
 							}
 							if (type === "party") {
-								return <PartyPicker key={key} name={key as PartyField} label={label}/>;
+								return <PartyPicker invalid={missing.has(name) || issue?.name === name} key={key}
+								                    name={key as PartyField} label={label}/>;
 							}
 							if (key === "countryCode") return null;
 							if (key === "country") return <CountryField key={key}/>;
@@ -352,7 +422,7 @@ export function GroupsForm ({
 										entries={options[type]}
 										value={String(watch(name) || (type === "currency" ? watch("currencyName") : ""))}
 										description={description && watch(description)}
-										invalid={invalid}
+										invalid={missing.has(name) || invalid}
 										clearable={type !== "currency"}
 										onSelect={(code) => {
 											setValue(name, code, { shouldDirty: true });
@@ -367,7 +437,7 @@ export function GroupsForm ({
 							const input = {
 								...register(name),
 								title: error || undefined,
-								"aria-invalid": invalid || !!error || undefined,
+								"aria-invalid": missing.has(name) || invalid || !!error || undefined,
 								"aria-describedby": invalid ? "field-error" : undefined,
 							};
 							if (type === "check")

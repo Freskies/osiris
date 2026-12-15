@@ -1,11 +1,17 @@
 .cards {
+	--gap: 16px;
 	display: grid;
-	grid-template-columns: repeat(4, 1fr);
-	gap: 16px;
-	margin-bottom: 20px;
+	grid-auto-flow: column;
+	grid-auto-columns: min(100%, max(224px, (100% - 3 * var(--gap)) / 4));
+	gap: var(--gap);
+	overflow-x: auto;
+	scroll-snap-type: x proximity;
+	padding-block: 4px;
+	margin-block: -4px 16px;
 }
 
-.cards button {
+.cards > button {
+	scroll-snap-align: start;
 	background: white;
 	border: 1px solid var(--line);
 	border-radius: 16px;
@@ -15,16 +21,20 @@
 	padding: 19px 17px;
 	display: grid;
 	justify-items: start;
-	justify-content: start;
-	position: relative;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: center;
 	font-size: 13px;
 	font-weight: 500;
 	gap: 4px;
 	text-align: left;
-	isolation: isolate;
+	text-decoration: none;
 }
 
-.cards button:hover,
+.cards > button:focus-visible {
+	outline-offset: -3px;
+}
+
+.cards > :hover,
 .cards button[aria-pressed="true"] {
 	border-color: #9bbaff;
 }
@@ -36,14 +46,24 @@
 	color: #142241;
 }
 
-.cards i {
-	position: absolute;
-	right: 4%;
-	width: min(36%, 105px);
-	aspect-ratio: 1;
-	background: url("./desk.png") no-repeat;
-	background-size: 200%;
-	z-index: -1;
+.cards svg {
+	grid-column: 2;
+	grid-row: 1 / 3;
+	color: var(--blue);
+	width: 42px;
+	height: 42px;
+	padding: 9px;
+	border-radius: 12px;
+	background: #ebf1ff;
+}
+
+.cards [data-status="Rifiutata"] svg {
+	color: #a13742;
+	background: #fff0ef;
+}
+
+.cards [aria-pressed="true"] {
+	background: #f5f8ff;
 }
 
 .record,
@@ -150,27 +170,12 @@
 	margin: 18px 0;
 }
 
-@media (max-width: 1180px) {
-	.cards {
-		grid-template-columns: repeat(2, 1fr);
-	}
-
-	.cards i {
-		max-width: 95px;
-	}
-}
-
 @media (max-width: 620px) {
 	.cards {
-		gap: 8px;
+		--gap: 8px;
 	}
 
-	.cards button {
+	.cards > button {
 		padding: 12px;
-	}
-
-	.cards i {
-		width: 32%;
-		top: 32%;
 	}
 }

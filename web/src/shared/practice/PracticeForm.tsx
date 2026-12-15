@@ -23,7 +23,7 @@ export function PracticeForm ({
 	title: string;
 	status: string;
 	subtitle: ReactNode;
-	backTo: string;
+	backTo?: string;
 	editable: boolean;
 	busy: boolean;
 	onSave: (returnTo?: string) => void;
@@ -76,7 +76,7 @@ export function PracticeForm ({
 			}}
 		>
 			<header>
-				<button
+				{backTo && <button
 					type="button"
 					className={s.outline}
 					aria-label="Torna alla lista delle pratiche"
@@ -85,7 +85,7 @@ export function PracticeForm ({
 					onClick={() => pending ? confirmation.current?.showModal() : navigate(backTo)}
 				>
 					<ArrowLeft aria-hidden="true"/>
-				</button>
+				</button>}
 				<div>
 					<h1>
 						{title} <span className={s.badge}>{status}</span>
@@ -93,7 +93,7 @@ export function PracticeForm ({
 					<div className={s.subtitle}>{subtitle}</div>
 				</div>
 			</header>
-			<dialog ref={confirmation} className={layout.confirmation} aria-labelledby="leave-title">
+			{backTo && <dialog ref={confirmation} className={layout.confirmation} aria-labelledby="leave-title">
 				<h2 id="leave-title">Salvare le modifiche prima di uscire?</h2>
 				<div>
 					<button type="button" onClick={() => confirmation.current?.close()}>Resta nella pratica</button>
@@ -107,7 +107,7 @@ export function PracticeForm ({
 						Salva ed esci
 					</button>
 				</div>
-			</dialog>
+			</dialog>}
 			{alerts}
 			<PracticeActions.Provider value={commands}>{children}</PracticeActions.Provider>
 		</form>

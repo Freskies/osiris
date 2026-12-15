@@ -8,7 +8,8 @@ import (
 	"time"
 )
 
-const deskScope = visibleDrafts + ` WHERE a.responsible AND d.requester=$1 AND d.status='Bozza'`
+const deskScope = visibleDrafts + ` WHERE (a.responsible AND d.requester=$1 AND d.status IN ('Bozza','Rifiutata'))
+	OR (a.urs_responsible AND d.status='Autorizzata')`
 
 const summaryFields = draftFields + ` || jsonb_build_object('recipient',d.body->>'recipient',
 	'delivery',d.body->>'delivery','materials',jsonb_array_length(d.body->'lines'))`

@@ -73,6 +73,27 @@ La causale è obbligatoria anche per salvare una bozza. Se manca, il modulo riap
 sul campo. Il server rifiuta anche valori composti da soli spazi. Le vecchie causali a testo libero restano
 selezionate nelle rispettive pratiche per evitare di cambiare il significato di una spedizione già registrata.
 
+## Salvataggio e invio in firma
+
+Per salvare una bozza bastano sito e causale. Ogni merce aggiunta richiede codice materiale e tipologia.
+Se lasci vuota la data di apertura, alla creazione il database usa la data italiana corrente e nelle modifiche
+il server conserva quella registrata. Restano i controlli di formato e di coerenza sui valori inseriti.
+
+Con **Invia in firma** il [server](../../../../api/cmd/osiris/requirements.go) verifica anche la data di apertura,
+tipologia, ubicazione, data imballo, destinatario con indirizzo, nazione e telefono, ordini e contratti, Incoterms,
+porto, valuta, proprietario e relativa attenzione. Note, contabilità di testata, cessionario, broker, POC, email e tempi
+di consegna sono facoltativi.
+
+Per ogni merce completa Identificazione e Dettaglio. Seleziona un programma e una tra commessa e CdC.
+CIG e CUP restano facoltativi. Rispondi a Dangerous e raggi X anche in caso negativo. Con Sì completa il campo
+accanto. Le caselle sono facoltative e richiedono il dettaglio associato solo quando le selezioni.
+
+Una risposta HTTP 422 con codice `required_fields` elenca in `fieldErrors` i campi mancanti di tutte le righe.
+L’editor evidenzia i campi in rosso. Ha precedenza la testata. Dopo averla completata, premi di nuovo **Invia in firma**
+per aprire la prima merce incompleta nell’ordine della pratica. La pratica resta modificabile.
+Gli ID locali permettono di distribuire la quantità tra i colli prima del primo salvataggio. Il server salva
+il documento JSONB, lo stato e le eventuali firme in una transazione. Una pratica in firma si apre in sola lettura.
+
 ## Date
 
 In Data apertura, Data imballo e Data consegna usa le frecce destra e sinistra per spostarti tra giorno, mese e anno.
@@ -88,7 +109,8 @@ entrambi i campi in sola lettura. Per sbloccarli cancella la selezione o scegli 
 La bozza conserva la sede confermata e i valori salvati. La voce mostra nome e codice insieme, per esempio `ITALY (IT)`.
 Il server riceve i due valori separatamente.
 
-Telefono, email e referente sono facoltativi. Un valore errato diventa rosso e impedisce il salvataggio. Il referente
+Il telefono è obbligatorio per la firma. Email e referente sono facoltativi. Un valore errato diventa rosso e impedisce
+il salvataggio. Il referente
 può essere un nome singolo, anche con accenti, apostrofi o trattini. Il controllo verifica la forma dei dati.
 [RecipientFields](RecipientFields.tsx) propone il paese della sede o, in mancanza di un codice riconosciuto, l’Italia.
 L’operatore può cambiare il prefisso senza cambiare la destinazione. [contacts.ts](contacts.ts) usa libphonenumber-js
@@ -115,6 +137,9 @@ si svuota e si disabilita.
 
 ## Merce
 
+Nella lista **Materiali**, il filtro **Materiale** cerca nel codice e nella descrizione mostrata sotto il codice.
+Usa **Batch** per filtrare per lotto.
+
 **Aggiungi merce** copia dalla testata commessa, programma, CdC, descrizioni, CIG e CUP. Ogni riga resta indipendente.
 Salva bozza, Ctrl/Cmd+S e Salva ed esci confrontano i cinque codici con quelli attuali della testata e chiedono
 una sola conferma per le righe diverse. Annulla conserva la bozza. Chi può modificare solo i colli non riceve la
@@ -139,6 +164,74 @@ In **Dettaglio**, quantità e UM condividono una colonna. Cerca per sigla o nome
 Inserisci il peso netto unitario in kg e il valore unitario nella valuta della testata, di default in euro.
 Le unità restano visibili a destra anche nei campi vuoti. Peso netto totale e valore totale sono in sola lettura.
 Il modulo li calcola dalla quantità e dai valori unitari senza salvarli come campi aggiuntivi.
+
+## Approvazioni
+
+In **Approvazione** usa **Aggiungi approvatore**. Cerca un nome utente nella tendina, eventualmente filtrando
+per ruolo. Solo per Ufficio Ricezione & Spedizione compaiono le sedi. La ricerca include chi è abilitato in almeno
+una delle sedi spuntate. La scelta di un utente disabilita ruolo e sedi. **Cancella utente** riattiva i filtri.
+La nomina personale salva solo il nome utente. Senza utente, la richiesta è per ruolo e richiede una sola firma,
+anche con più sedi. Per l’Ufficio occorre almeno una sede. RdS e Custom & Logistics valgono per tutte le sedi.
+
+Il popup usa CatalogPicker. `GET /api/rds/approvers` verifica il permesso di invio e restituisce solo i nomi
+utente, filtrati per `role` e parametri `site` ripetuti. Le vecchie assegnazioni all’Ufficio conservano come
+sede la divisione salvata. La migrazione 17 estende le firme già in corso senza duplicarle.
+
+Trascina le righe con la maniglia o usa le frecce. Sposta anche il separatore per cambiare gruppo.
+Solo gli approvatori hanno la matita per la modifica. Le frecce e il cestino restano allineati a destra su tutte le
+righe.
+
+[Approvers](Approvers.tsx) modifica l’ordine nella bozza. Il popup conferma una sola riga. Al salvataggio
+[assignments](DraftFields.tsx) numera i gruppi non vuoti e scarta i separatori iniziali, ripetuti e finali.
+La riapertura ricostruisce un separatore a ogni cambio di gruppo.
+
+Con almeno una merce e un approvatore, **Invia in firma** salva anche le modifiche locali e blocca la RDS.
+Il server verifica permessi, versione e assegnazioni nella stessa transazione. Solo la Scrivania mostra
+il numero di firme attive. Il comando **Aggiungi separatore** inserisce una riga trascinabile.
+La pagina distingue una coda vuota da un errore del servizio. In caso di errore mostra subito **Riprova**.
+In [Approvazioni](Approvals.tsx) consulta le RdS inviate in firma delle sedi accessibili e le richieste assegnate
+a te. **In attesa della tua firma** restringe la lista alle azioni disponibili. Seleziona la riga per consultare la RdS
+in una finestra di sola lettura. Usa la **X**, premi Esc o fai clic fuori dalla finestra per tornare alla lista
+senza registrare una decisione né perdere i filtri.
+Il dettaglio usa `PracticeForm` e `Shipment` in sola lettura. `GET /api/approvals/{id}` verifica lo stesso accesso
+della lista anche per chi ha una nomina personale senza permessi sulla sede. Se il caricamento fallisce, **Riprova**
+richiede di nuovo il dettaglio senza chiudere la finestra.
+
+**Approva** e **Rifiuta** compaiono solo nel pannello **Azioni** del dettaglio. Il rifiuto richiede una motivazione.
+Finché la RdS è **In Firma**, in **Tutte le approvazioni** puoi invertire la tua decisione. Se hai più incarichi sulla
+stessa RdS
+ogni firma modificabile ha una riga. Il server ricontrolla firmatario, eventuale ruolo e sedi, stato e versione sotto
+blocco della pratica. Ogni decisione aggiorna la versione. Il gruppo successivo si apre dopo tutte le risposte del
+precedente. All’ultima firma basta un rifiuto per chiudere la RdS come **Rifiutata**, altrimenti diventa
+**Autorizzata**.
+
+La Scrivania e il filtro personale condividono `GET /api/approvals?firma=mia`. Il server seleziona la prima posizione
+ancora da firmare per pratica dalla stessa vista del conteggio. Le liste si aggiornano ogni 30 secondi a finestra
+attiva.
+
+Da una RdS rifiutata, **Crea nuova RdS in bozza** copia i dati e l’ordine degli approvatori nella revisione
+successiva. Il motivo e le firme rimangono sulla richiesta precedente. È possibile creare una sola copia per revisione.
+
+Il richiedente con permesso di modifica può usare **Annulla RdS** su una bozza o una richiesta in firma o autorizzata.
+Dopo la conferma, `POST /api/rds/{id}/cancel` controlla sede, versione e stato sotto blocco della riga.
+Lo stato Annullata è definitivo. Esclude la pratica dalle firme pendenti e dal consolidamento. Le firme già
+registrate rimangono consultabili nello storico e perdono validità.
+
+```mermaid
+flowchart LR
+	Bozza -->|Invia in firma| Gruppo[Firme in parallelo]
+	Gruppo -->|Tutti approvano e restano gruppi| Successivo[Attiva il gruppo successivo]
+	Successivo --> Gruppo
+	Gruppo -->|Ultima firma| Autorizzata
+	Gruppo -->|Un rifiuto motivato| Rifiutata
+	Rifiutata -->|Nuova revisione| Bozza
+```
+
+[Il server](../../../../api/cmd/osiris/approvals.go) blocca la RDS per ogni decisione. Le firme dello stesso
+gruppo condividono la versione della pratica fino alla chiusura del gruppo. La vista `pending_approvals`
+seleziona solo il primo gruppo incompleto e verifica i ruoli correnti anche quando arriva la decisione.
+I test sono in [approvals.spec.ts](../../../tests/approvals.spec.ts)
+e [auth_test.go](../../../../api/cmd/osiris/auth_test.go).
 
 ## Dove intervenire
 

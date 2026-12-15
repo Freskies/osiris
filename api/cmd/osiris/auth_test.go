@@ -173,7 +173,7 @@ func TestDatabaseLogin(t *testing.T) {
 		t.Run("desk and paged search", func(t *testing.T) {
 			const endpoint = "/api/rds/query?offset="
 			for i := 0; i < 26; i++ {
-				request("POST", "/api/rds", `{"siteId":"test-site","reason":"C/TO VENDITA","recipient":"Page Test","delivery":"2026-12-10","lines":[{"quantity":"2"}]}`, operator, 201)
+				request("POST", "/api/rds", `{"siteId":"test-site","reason":"C/TO VENDITA","recipient":"Page Test","delivery":"2026-12-10","lines":[{"code":"A","materialType":"B","quantity":"2"}]}`, operator, 201)
 			}
 			check := func(method, path, body string, count, total int) string {
 				t.Helper()
@@ -350,18 +350,164 @@ func TestDatabaseLogin(t *testing.T) {
 		request("POST", "/api/rds", `{"siteId":"test-site","reason":"C/TO VENDITA","project":"test-a","cig":"C1","cup":"U2"}`, operator, 422)
 		request("POST", "/api/rds", `{"siteId":"test-site","reason":"C/TO VENDITA","project":"test-a","cig":"C1","cup":"U1","program":"test-q"}`, operator, 201)
 		request("GET", "/api/rds/accounting", "", admin, 404)
+		const signatureDraft = `{"siteId":"test-site",
+			"reason":"C/TO VENDITA",
+			"submit":true,
+			"openingDate":"2026-01-02",
+			"kind":"catalog-test",
+			"location":"A",
+			"packingDate":"2026-01-03",
+			"recipient":"Test",
+			"address":"Via A",
+			"countryCode":"IT",
+			"purchaseOrder":"A",
+			"salesContract":"B",
+			"rda":"C",
+			"incoterms":"FCA",
+			"porto":"catalog-test",
+			"currency":"EUR",
+			"owner":"Test",
+			"ownerAttention":"Test",
+			"phone":"+390612345678",
+			"lines":[{"code":"test-sap",
+			"materialType":"test-current",
+			"description":"Test",
+			"partNumber":"A",
+			"serialNumber":"B",
+			"lot":"C",
+			"originCode":"IT",
+			"quantity":"2",
+			"unit":"NR",
+			"unitWeight":"1",
+			"unitValue":"1",
+			"program":"test-q",
+			"costCenter":"A",
+			"dangerous":"No",
+			"xray":"No"}],`
+		t.Run("approver directory", func(t *testing.T) {
+			const path = "/api/rds/approvers"
+			request("GET", path, "", nil, 401)
+			request("GET", path, "", admin, 404)
+			if _, err := db.Exec(`INSERT INTO user_roles VALUES ('admin','urs',false);
+				INSERT INTO user_urs_sites(username,site_id) VALUES ('admin','test-site')`); err != nil {
+				t.Fatal(err)
+			}
+			defer db.Exec("DELETE FROM user_roles WHERE username='admin' AND role_code='urs'")
+			request("GET", path, "", admin, 404)
+			for filter, want := range map[string]bool{"": true, "?role=rds": false, "?role=urs": true, "?role=urs&site=torino": false, "?role=urs&site=torino&site=test-site": true} {
+				body := request("GET", path+filter, "", operator, 200).Body.String()
+				if strings.Contains(body, `"admin"`) != want || strings.Contains(body, "password") {
+					t.Fatal(filter, body)
+				}
+			}
+			const draft = signatureDraft + `"approvers":[{"role":"urs","sites":`
+			request("POST", "/api/rds", draft+`[]}]}`, operator, 422)
+			request("POST", "/api/rds", draft+`["unknown"]}]}`, operator, 422)
+			res := request("POST", "/api/rds", draft+`["torino","test-site"]}]}`, operator, 201)
+			var row struct{ ID string }
+			if err := json.Unmarshal(res.Body.Bytes(), &row); err != nil {
+				t.Fatal(err)
+			}
+			defer db.Exec("DELETE FROM rds_drafts WHERE id=$1", row.ID)
+			if _, err := db.Exec("INSERT INTO user_urs_sites(username,site_id) VALUES ('admin','torino')"); err != nil {
+				t.Fatal(err)
+			}
+			list := request("GET", "/api/approvals", "", admin, 200)
+			if strings.Count(list.Body.String(), row.ID) != 1 {
+				t.Fatal(list.Body.String())
+			}
+			if _, err := db.Exec("DELETE FROM user_urs_sites WHERE username='admin' AND site_id='test-site'"); err != nil {
+				t.Fatal(err)
+			}
+			request("POST", "/api/approvals/"+row.ID, `{"version":1,"position":1,"decision":"approve"}`, admin, 200)
+			if !strings.Contains(request("GET", "/api/rds/"+row.ID, "", operator, 200).Body.String(), "Autorizzata") {
+				t.Fatal("one signature should authorize all selected sites")
+			}
+		})
+		t.Run("parallel approvals", func(t *testing.T) {
+			const draft = signatureDraft
+			request("POST", "/api/rds", draft+`"approvers":[]}`, operator, 422)
+			request("POST", "/api/rds", draft+`"approvers":[{"username":"unknown-user"}]}`, operator, 422)
+			res := request("POST", "/api/rds", draft+`"approvers":[{"username":"admin","sequence":"2"},{"division":"test-site","role":"rds","sequence":"2"},{"username":"created-test","sequence":"7"}]}`, operator, 201)
+			var row struct{ ID, Status string }
+			if err := json.Unmarshal(res.Body.Bytes(), &row); err != nil || row.Status != "In Firma" {
+				t.Fatal(res.Body.String())
+			}
+			request("PUT", "/api/rds/"+row.ID, `{"siteId":"test-site","version":1,"reason":"Cambio"}`, operator, 409)
+			path := "/api/approvals/" + row.ID
+			defer db.Exec("DELETE FROM rds_drafts WHERE id=$1", row.ID)
+			check := func(cookie *http.Cookie, position int) {
+				t.Helper()
+				mine := request("GET", "/api/approvals?firma=mia", "", cookie, 200)
+				if strings.Contains(mine.Body.String(), row.ID) != (position > 0) {
+					t.Fatal(mine.Body.String())
+				}
+				list := request("GET", "/api/approvals", "", cookie, 200)
+				var result struct {
+					Items []struct {
+						Position int
+						CanSign  bool
+					}
+				}
+				if json.Unmarshal(list.Body.Bytes(), &result) != nil || len(result.Items) != 1 || result.Items[0].CanSign != (position > 0) || result.Items[0].Position != position {
+					t.Fatal(list.Body.String())
+				}
+			}
+			check(admin, 1)
+			check(operator, 2)
+			const first = `{"version":1,"position":1,"decision":"approve"}`
+			request("POST", path, first, operator, 403)
+			request("POST", path, `{"version":1,"position":2,"decision":"approve"}`, operator, 200)
+			request("POST", path, `{"version":1,"position":3,"decision":"approve"}`, operator, 403)
+			check(operator, 0)
+			request("POST", path, first, admin, 200)
+			request("POST", path, first, admin, 200)
+			check(operator, 3)
+			request("POST", path, `{"version":1,"position":3,"decision":"approve"}`, operator, 409)
+			request("POST", path, `{"version":2,"position":3,"decision":"reject","reason":" "}`, operator, 422)
+			request("POST", path, `{"version":2,"position":3,"decision":"approve"}`, operator, 200)
+			if !strings.Contains(request("GET", "/api/rds/"+row.ID, "", operator, 200).Body.String(), "Autorizzata") {
+				t.Fatal("missing final authorization")
+			}
+			cancel := "/api/rds/" + row.ID + "/cancel"
+			request("POST", cancel, `{"siteId":"test-site","version":2}`, operator, 409)
+			request("POST", cancel, `{"siteId":"test-site","version":3}`, admin, 403)
+			if !strings.Contains(request("POST", cancel, `{"siteId":"test-site","version":3}`, operator, 200).Body.String(), "Annullata") {
+				t.Fatal("authorization still active")
+			}
+			request("POST", path, first, admin, 403)
+			request("POST", cancel, `{"siteId":"test-site","version":4}`, operator, 409)
+			pending := request("POST", "/api/rds", draft+`"approvers":[{"username":"admin"}]}`, operator, 201)
+			if err := json.Unmarshal(pending.Body.Bytes(), &row); err != nil {
+				t.Fatal(err)
+			}
+			defer db.Exec("DELETE FROM rds_drafts WHERE id=$1", row.ID)
+			request("POST", "/api/rds/"+row.ID+"/cancel", `{"siteId":"test-site","version":1}`, operator, 200)
+			request("POST", "/api/approvals/"+row.ID, first, admin, 403)
+			rejected := request("POST", "/api/rds", draft+`"approvers":[{"username":"admin"},{"username":"created-test"}]}`, operator, 201)
+			if err := json.Unmarshal(rejected.Body.Bytes(), &row); err != nil {
+				t.Fatal(err)
+			}
+			defer db.Exec("DELETE FROM rds_drafts WHERE id=$1", row.ID)
+			path = "/api/approvals/" + row.ID
+			request("POST", path, `{"version":1,"position":1,"decision":"reject","reason":"Quantità errata"}`, admin, 200)
+			request("POST", path, `{"version":1,"position":2,"decision":"approve"}`, operator, 403)
+			if !strings.Contains(request("GET", "/api/rds/"+row.ID, "", operator, 200).Body.String(), "Quantità errata") {
+				t.Fatal("missing rejection reason")
+			}
+		})
 		request("POST", "/api/rds", `{"siteId":"test-site","reason":"C/TO VENDITA","project":"A","costCenter":"B"}`, operator, 422)
 		request("POST", "/api/rds", `{"siteId":"test-site","openingDate":"2026-02-29"}`, operator, 422)
 		request("POST", "/api/rds", `{"siteId":"test-site","reason":"C/TO VENDITA","division":"unknown"}`, operator, 422)
 		request("POST", "/api/rds", `{"siteId":"test-site","reason":"C/TO VENDITA","approvers":[{"division":"unknown"}]}`, operator, 422)
-		request("POST", "/api/rds", `{"siteId":"test-site","reason":"C/TO VENDITA","lines":[{"id":"a","quantity":"3"}],"boxes":[{"contents":{"a":"1"}},{"contents":{"a":"2.1"}}]}`, operator, 422)
-		request("POST", "/api/rds", `{"siteId":"test-site","reason":"C/TO VENDITA","lines":[{"quantity":"many"}]}`, operator, 422)
+		request("POST", "/api/rds", `{"siteId":"test-site","reason":"C/TO VENDITA","lines":[{"code":"A","materialType":"B","id":"a","quantity":"3"}],"boxes":[{"contents":{"a":"1"}},{"contents":{"a":"2.1"}}]}`, operator, 422)
+		request("POST", "/api/rds", `{"siteId":"test-site","reason":"C/TO VENDITA","lines":[{"code":"A","materialType":"B","quantity":"many"}]}`, operator, 422)
 		for _, test := range []struct{ body, path string }{
-			{`{"siteId":"test-site","reason":"C/TO VENDITA","lines":[{"id":"one","unit":"invalid"}]}`, "lines.one.unit"},
+			{`{"siteId":"test-site","reason":"C/TO VENDITA","lines":[{"code":"A","materialType":"B","id":"one","unit":"invalid"}]}`, "lines.one.unit"},
 			{`{"siteId":"test-site","reason":"C/TO VENDITA","boxes":[{"id":"one","tare":"abc"}]}`, "boxes.one.tare"},
 			{`{"siteId":"test-site"}`, "reason"},
 			{`{"siteId":"test-site","reason":"   "}`, "reason"},
-			{`{"siteId":"test-site","porto":"Altro"}`, "porto"},
+			{`{"siteId":"test-site","reason":"Test","porto":"Altro"}`, "porto"},
 			{`{"siteId":"test-site","packingDate":"2026-02-31"}`, "packingDate"},
 			{`{"siteId":"test-site","reason":"C/TO VENDITA","approvers":[{"division":"unknown"}]}`, "approvers.0.division"},
 		} {
@@ -371,7 +517,7 @@ func TestDatabaseLogin(t *testing.T) {
 				t.Fatal(response.Body.String())
 			}
 		}
-		body := `{"siteId":"test-site","reason":"C/TO VENDITA","lines":[{"quantity":"2.75","createdBy":"forged","updatedAt":"2000-01-01"}]}`
+		body := `{"siteId":"test-site","reason":"C/TO VENDITA","lines":[{"code":"A","materialType":"B","quantity":"2.75","createdBy":"forged","updatedAt":"2000-01-01"}]}`
 		var directory struct {
 			Sites []struct {
 				Code       string
@@ -411,6 +557,13 @@ func TestDatabaseLogin(t *testing.T) {
 			t.Fatal("expected system audit and default unit")
 		}
 		path := "/api/rds/" + draft.ID
+		incomplete := `{"siteId":"test-site","version":1,"reason":"Reso","submit":true,"lines":[{"id":"local"}]}`
+		failed := request("PUT", path, incomplete, operator, 422)
+		for _, key := range []string{"owner", "lines.local.code", "lines.local.materialType", "lines.local.xray"} {
+			if !strings.Contains(failed.Body.String(), key) {
+				t.Fatal(failed.Body.String())
+			}
+		}
 		request("GET", path, "", operator, 200)
 		request("GET", path, "", admin, 404)
 		request("POST", "/api/rds", body, admin, 403)

@@ -2,7 +2,7 @@ import { useContext } from "react";
 import type { CountryCode } from "libphonenumber-js/max";
 import { useFormContext } from "react-hook-form";
 import { phoneFields, phoneRegion } from "./contacts";
-import { DraftContext, type Values } from "./DraftFields";
+import { DraftContext, MissingContext, type Values } from "./DraftFields";
 import { CatalogPicker } from "../../shared/catalog/CatalogPicker";
 import s from "./Shipment.module.css";
 
@@ -14,13 +14,14 @@ export function CountryField ({ origin }: { origin?: `lines.${number}` }) {
 	const { catalogs } = useContext(DraftContext);
 	const { watch, setValue, getValues } = useFormContext<Values>();
 	const name = origin ? `${origin}.origin` as const : "country";
+	const invalid = useContext(MissingContext).has(name);
 	const codeName = origin ? `${origin}.originCode` as const : "countryCode";
 	const [country, code, addressId] = watch([name, codeName, "recipientAddressId"]);
 	if (!origin && addressId) {
 		return (
 			<label>
 				Nazione
-				<input name="country" readOnly value={caption(country, code)}/>
+				<input aria-invalid={invalid} name="country" readOnly value={caption(country, code)}/>
 			</label>
 		);
 	}
@@ -31,6 +32,7 @@ export function CountryField ({ origin }: { origin?: `lines.${number}` }) {
 	}));
 	return (
 		<CatalogPicker
+			invalid={invalid}
 			name={name}
 			label={origin ? "Paese di origine" : "Nazione"}
 			placeholder="Cerca nazione"
@@ -51,6 +53,7 @@ export function CountryField ({ origin }: { origin?: `lines.${number}` }) {
 export function PhoneField ({ error }: { error: string }) {
 	const { watch, setValue } = useFormContext<Values>();
 	const { catalogs } = useContext(DraftContext);
+	const missing = useContext(MissingContext);
 	const phoneOptions = (catalogs.phones ?? []).map(({ code, name, prefix, alias }) => ({
 		code,
 		label: code + " +" + prefix,
@@ -84,7 +87,7 @@ export function PhoneField ({ error }: { error: string }) {
 					name="phone"
 					type="tel"
 					value={phone}
-					aria-invalid={!!error}
+					aria-invalid={missing.has("phone") || !!error}
 					title={error || undefined}
 					onChange={({ target }) => {
 						if (target.value.length > phone.length && target.selectionStart === target.value.length)

@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,9 +25,12 @@ func problem(w http.ResponseWriter, status int, code, message string) {
 
 const draftFields = `jsonb_build_object('id',d.id,'siteId',d.site_id,'requester',d.requester,
  'version',d.version,'status',d.status,'number',d.base_number||case when d.revision>1 then '-'||d.revision else '' end,'self','/rds/'||d.id,'inherited',d.creation_estimated,'updatedAt',d.updated_at,'updatedBy',d.updated_by,'createdAt',d.created_at,'createdBy',d.requester,
+	'decisions', (select jsonb_object_agg(position,jsonb_build_object('signer',signer,'reason',rejection)) from rds_approvals where draft_id=d.id and signer is not null),
  'actions',case when d.status='Rifiutata' and a.can_create and a.can_edit
  and not exists(select 1 from rds_drafts child where child.predecessor=d.id) then array['read','revise']
- when d.status='Bozza' and a.can_edit then array['read','edit'] when d.status='Bozza' and a.can_pack then array['read','pack'] else array['read'] end)`
+ when d.status='Bozza' and a.can_edit then array['read','edit'] when d.status='Bozza' and a.can_pack then array['read','pack'] else array['read'] end ||
+	case when d.requester=$1 and a.can_edit and d.status in ('Bozza','In Firma','Autorizzata')
+	then array['cancel'] else array[]::text[] end)`
 
 const materialSearch = `SELECT jsonb_build_object('items',coalesce((
 	SELECT jsonb_agg(m) FROM (
@@ -42,7 +46,10 @@ const visibleDrafts = ` FROM rds_drafts d JOIN rds_access a ON a.site_id=d.site_
 // Read versions and menus in one snapshot. Matching versions skip all catalog aggregates.
 const rdsCatalogs = `SELECT jsonb_build_object(
 	'version',menus::text,'accounting',accounting::text,'parties',parties::text,'sites',sites::text
-) || CASE WHEN menus::text=$2 THEN '{}'::jsonb ELSE jsonb_build_object(
+) || CASE WHEN menus::text=$2 THEN '{}'::jsonb ELSE ` + catalogData + ` END
+FROM rds_catalog_versions WHERE EXISTS (SELECT FROM rds_access WHERE username=$1)`
+
+const catalogData = `jsonb_build_object(
  'catalogs', (SELECT jsonb_object_agg(kind, entries) FROM (
    SELECT kind, jsonb_agg(jsonb_build_object('code',code,'name',name) ORDER BY code) entries
    FROM reference_entries WHERE kind IN ('causes','kinds','incoterms','currencies','porto','choices')
@@ -58,8 +65,7 @@ const rdsCatalogs = `SELECT jsonb_build_object(
    FROM phone_regions p LEFT JOIN countries c USING (code)
  ) catalogs),
  'units', (SELECT jsonb_agg(jsonb_build_object('code',code,'label',label) ORDER BY position,code) FROM material_units)
-) END
-FROM rds_catalog_versions WHERE EXISTS (SELECT FROM rds_access WHERE username=$1)`
+)`
 
 func (a auth) drafts(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -73,6 +79,10 @@ func (a auth) drafts(w http.ResponseWriter, r *http.Request) {
 		problem(w, 401, "unauthenticated", "Accedi a Osiris.")
 		return
 	}
+	if r.Pattern == "POST /api/approvals/{id}" {
+		a.decide(w, r, user.Username)
+		return
+	}
 	if r.URL.Path == "/api/rds/query" {
 		a.queryRDS(w, r, user.Username)
 		return
@@ -80,7 +90,14 @@ func (a auth) drafts(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var result json.RawMessage
 	if r.Method == "GET" {
-		if r.URL.Path == "/api/rds/parties" {
+		if r.Pattern == "GET /api/approvals/{id}" {
+			err = a.db.QueryRowContext(ctx, approvalDetail, user.Username, false, id).Scan(&result)
+		} else if r.URL.Path == "/api/approvals" {
+			err = a.db.QueryRowContext(ctx, approvalList, user.Username, r.URL.Query().Get("firma") == "mia").Scan(&result)
+		} else if r.URL.Path == "/api/rds/approvers" {
+			filters := r.URL.Query()
+			err = a.db.QueryRowContext(ctx, approverDirectory, user.Username, filters.Get("role"), filters["site"]).Scan(&result)
+		} else if r.URL.Path == "/api/rds/parties" {
 			term := strings.TrimSpace(r.URL.Query().Get("q"))
 			offset, errOffset := strconv.ParseUint(r.URL.Query().Get("offset"), 10, 31)
 			if errOffset != nil {
@@ -98,13 +115,14 @@ func (a auth) drafts(w http.ResponseWriter, r *http.Request) {
 			err = a.db.QueryRowContext(ctx, deskSQL, user.Username).Scan(&result)
 		} else if id == "" {
 			err = a.db.QueryRowContext(ctx, `SELECT jsonb_build_object(
- 'sites', COALESCE((SELECT jsonb_agg(jsonb_build_object('id',s.id,'name',s.name,'canCreate',a.can_create,'responsible',a.responsible,
+ 'sites', COALESCE((SELECT jsonb_agg(jsonb_build_object('id',s.id,'name',s.name,'canCreate',a.can_create,'responsible',a.responsible,'ursResponsible',a.urs_responsible,
  'code',coalesce(s.short_code,upper(s.id)),
  'nextByYear',case when a.can_create then coalesce((
     SELECT jsonb_object_agg(substr(prefix,4,4),(last_number+1)::text)
     FROM rds_counters WHERE substr(prefix,8)=coalesce(s.short_code,upper(s.id))
  ),'{}') end) ORDER BY s.name)
  FROM rds_sites s JOIN rds_access a ON a.site_id=s.id WHERE a.username=$1),'[]'),
+	'approvalCount', (SELECT count(distinct draft_id) FROM pending_approvals WHERE username=$1),
  'deskCount', (SELECT count(*)`+deskScope+`))`, user.Username).Scan(&result)
 		} else {
 			err = a.db.QueryRowContext(ctx, "SELECT "+draftFields+" || d.body"+visibleDrafts+"WHERE d.id::text=$2", user.Username, id).Scan(&result)
@@ -123,6 +141,7 @@ func (a auth) drafts(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Site    string `json:"siteId"`
 		Version int64  `json:"version"`
+		Submit  bool   `json:"submit"`
 		draftBody
 	}
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<20))
@@ -146,8 +165,10 @@ func (a auth) drafts(w http.ResponseWriter, r *http.Request) {
 		problem(w, 422, "invalid_json", "La richiesta contiene dati aggiuntivi dopo la bozza.")
 		return
 	}
-	if input.Site == "" {
-		fieldProblem(w, "siteId", "Seleziona il sito della spedizione.")
+	if strings.TrimSpace(input.Site) == "" {
+		fields := input.requiredFields(input.Submit)
+		fields["siteId"] = "Seleziona il sito della spedizione."
+		requiredProblem(w, fields)
 		return
 	}
 	if id != "" && input.Version < 1 {
@@ -192,22 +213,6 @@ func (a auth) drafts(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		seen[l.ID] = true
-		if l.Quantity != "" && !decimal.MatchString(l.Quantity) {
-			msg := fmt.Sprintf("Merce, riga %d: inserisci una quantità numerica, ad esempio 2,5.", i+1)
-			w.Header().Set("Content-Type", "application/problem+json")
-			writeJSON(w, 422, map[string]any{"code": "invalid_decimal", "message": msg, "fieldErrors": map[string]string{fmt.Sprintf("lines.%s.quantity", l.ID): msg}})
-			return
-		}
-	}
-	if !packing {
-		if issue := input.validatePacking(); issue != nil {
-			if invalid, ok := issue.(*invalidField); ok {
-				fieldProblem(w, invalid.path, invalid.message)
-			} else {
-				problem(w, 422, "invalid_packing", issue.Error())
-			}
-			return
-		}
 	}
 	tx, err := a.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -221,26 +226,27 @@ func (a auth) drafts(w http.ResponseWriter, r *http.Request) {
 		unavailable()
 		return
 	}
-	var create, edit, pack bool
-	err = tx.QueryRowContext(ctx, "SELECT can_create,can_edit,can_pack FROM rds_access WHERE username=$1 AND site_id=$2", user.Username, input.Site).Scan(&create, &edit, &pack)
+	var create, edit, pack, submit bool
+	err = tx.QueryRowContext(ctx, "SELECT can_create,can_edit,can_pack,can_submit FROM rds_access WHERE username=$1 AND site_id=$2", user.Username, input.Site).Scan(&create, &edit, &pack, &submit)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		unavailable()
 		return
 	}
-	revise := id != "" && r.Method == "POST"
+	cancel := r.Pattern == "POST /api/rds/{id}/cancel"
+	revise := r.Pattern == "POST /api/rds/{id}/revisions"
 	if packing {
 		edit = pack
 	}
-	if ((id == "" || revise) && !create) || (id != "" && !edit) {
+	if (input.Submit && (!submit || packing || revise || cancel)) || ((id == "" || revise) && !create) || (id != "" && !edit) {
 		problem(w, 403, "scope_changed", "Accesso alla bozza non consentito.")
 		return
 	}
 	var previous draftBody
 	if id != "" {
 		var version int64
-		var state string
+		var state, requester string
 		var prior []byte
-		err = tx.QueryRowContext(ctx, "SELECT version,body,status FROM rds_drafts WHERE id::text=$1 AND site_id=$2 FOR UPDATE", id, input.Site).Scan(&version, &prior, &state)
+		err = tx.QueryRowContext(ctx, "SELECT version,body,status,requester FROM rds_drafts WHERE id::text=$1 AND site_id=$2 FOR UPDATE", id, input.Site).Scan(&version, &prior, &state, &requester)
 		if errors.Is(err, sql.ErrNoRows) {
 			problem(w, 404, "not_found", "Bozza non disponibile.")
 			return
@@ -249,9 +255,32 @@ func (a auth) drafts(w http.ResponseWriter, r *http.Request) {
 			unavailable()
 			return
 		}
+		if cancel && requester != user.Username {
+			problem(w, 403, "not_requester", "Solo il richiedente può annullare la RDS.")
+			return
+		}
 		if version != input.Version {
 			w.Header().Set("Content-Type", "application/problem+json")
 			writeJSON(w, 409, map[string]any{"code": "version_conflict", "currentVersion": version, "message": "Un altro operatore ha modificato la bozza. Le tue modifiche sono ancora qui."})
+			return
+		}
+		if cancel {
+			if state != "Bozza" && state != "In Firma" && state != "Autorizzata" {
+				problem(w, 409, "invalid_status", "La RDS non può essere annullata.")
+				return
+			}
+			// Leaving In Firma removes pending slots while preserving the signature history.
+			_, err = tx.ExecContext(ctx, "UPDATE rds_drafts SET status='Annullata',version=version+1,updated_by=$2,updated_at=now() WHERE id=$1", id, user.Username)
+			if err != nil {
+				unavailable()
+				return
+			}
+			err = tx.QueryRowContext(ctx, "SELECT "+draftFields+" || d.body"+visibleDrafts+"WHERE d.id::text=$2", user.Username, id).Scan(&result)
+			if err != nil || tx.Commit() != nil {
+				unavailable()
+				return
+			}
+			writeJSON(w, 200, result)
 			return
 		}
 		if revise {
@@ -273,11 +302,26 @@ func (a auth) drafts(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		if input.OpeningDate == "" {
+		if !input.Submit && input.OpeningDate == "" {
 			input.OpeningDate = previous.OpeningDate
 		}
 	}
 	if !packing {
+		input.Reason = strings.TrimSpace(input.Reason)
+		if !revise {
+			if fields := input.requiredFields(input.Submit); len(fields) > 0 {
+				requiredProblem(w, fields)
+				return
+			}
+		}
+		if issue := input.validatePacking(); issue != nil {
+			if invalid, ok := issue.(*invalidField); ok {
+				fieldProblem(w, invalid.path, invalid.message)
+			} else {
+				problem(w, 422, "invalid_packing", issue.Error())
+			}
+			return
+		}
 		for _, field := range []struct{ path, kind, value, prior string }{
 			{"kind", "kinds", input.Kind, previous.Kind},
 			{"porto", "porto", input.Porto, previous.Porto},
@@ -296,15 +340,29 @@ func (a auth) drafts(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		input.Reason = strings.TrimSpace(input.Reason)
-		if input.Reason == "" {
-			fieldProblem(w, "reason", "Seleziona la causale della spedizione.")
-			return
-		}
 		divisions := map[string]string{input.Division: "division"}
-		for i, a := range input.Approvers {
-			if _, exists := divisions[a.Division]; !exists {
-				divisions[a.Division] = fmt.Sprintf("approvers.%d.division", i)
+		for i := range input.Approvers {
+			p := &input.Approvers[i]
+			path := fmt.Sprintf("approvers.%d.division", i)
+			if p.Division != "" && p.Division != input.Division {
+				divisions[p.Division] = path
+			}
+			p.Username = strings.TrimSpace(p.Username)
+			if p.Username != "" || p.Role != "urs" {
+				p.Sites = nil
+				continue
+			}
+			if len(p.Sites) == 0 && p.Division != "" {
+				p.Sites = []string{p.Division}
+			}
+			slices.Sort(p.Sites)
+			p.Sites = slices.Compact(p.Sites)
+			for _, site := range p.Sites {
+				if site == "" {
+					fieldProblem(w, path, "Sede non valida.")
+					return
+				}
+				divisions[site] = path
 			}
 		}
 		delete(divisions, "")
@@ -355,6 +413,16 @@ func (a auth) drafts(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	if !packing && !revise {
+		stage, last := 0, ""
+		for i := range input.Approvers {
+			p := &input.Approvers[i]
+			if i == 0 || p.Sequence != last {
+				stage++
+			}
+			last, p.Sequence = p.Sequence, strconv.Itoa(stage)
+		}
+	}
 	if !revise {
 		input.stamp(previous, user.Username)
 	}
@@ -386,12 +454,30 @@ func (a auth) drafts(w http.ResponseWriter, r *http.Request) {
 		unavailable()
 		return
 	}
+	if input.Submit {
+		if err := submitApprovals(ctx, tx, id, input.Site, input.draftBody); err != nil {
+			var invalid *invalidField
+			if errors.As(err, &invalid) {
+				fieldProblem(w, invalid.path, invalid.message)
+			} else {
+				unavailable()
+			}
+			return
+		}
+	}
 	err = tx.QueryRowContext(ctx, "SELECT "+draftFields+" || d.body"+visibleDrafts+"WHERE d.id::text=$2", user.Username, id).Scan(&result)
 	if err != nil || tx.Commit() != nil {
 		unavailable()
 		return
 	}
 	writeJSON(w, status, result)
+}
+
+func requiredProblem(w http.ResponseWriter, fields map[string]string) {
+	w.Header().Set("Content-Type", "application/problem+json")
+	writeJSON(w, 422, map[string]any{
+		"code": "required_fields", "message": "Completa i campi evidenziati.", "fieldErrors": fields,
+	})
 }
 
 func fieldProblem(w http.ResponseWriter, path, message string) {

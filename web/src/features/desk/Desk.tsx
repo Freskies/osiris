@@ -1,9 +1,10 @@
+import { ApprovalPanel, useApprovals } from "../rds/Approvals";
 import desk from "./Desk.module.css";
 import { ListView, type Column } from "../../shared/list/ListView";
 import { useColumnFilters } from "../../shared/list/useColumnFilters";
 import { useState } from "react";
 import { Link } from "react-router";
-import { CalendarDays, ChevronLeft, ChevronRight, FileText, Plus } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, FileText, FileX2, PackageCheck, PenLine, Plus } from "lucide-react";
 import s from "../../App.module.css";
 
 import { dataProvider } from "../../dataProvider";
@@ -20,27 +21,28 @@ function shift (date: Date, days: number) {
 	return result;
 }
 
-const filters = ["Le mie bozze", "Materiali", "Consegne oggi", "Da completare"];
-
 export function Desk ({
-								 directory: { sites },
-								 locked,
-								 user,
-								 list,
-							 }: {
+	                      directory: { sites, approvalCount = 0 },
+	                      locked,
+	                      user,
+	                      refresh,
+	                      list,
+	                      }: {
 	directory: Directory;
 	locked: boolean;
 	user: string;
+	refresh: () => void;
 	list: boolean;
 }) {
 	const today = new Date();
 	const [day, select] = useState(today);
 	const [search, find] = useState("");
-	const [filter, choose] = useState(0);
+	const [category, choose] = useState<string>();
 	const listFilters = useColumnFilters();
 	const url = (offset: number, distinct = "") =>
 		"/api/rds/query?" + new URLSearchParams({ q: search, offset: String(offset), distinct });
-	const { data, rows, remote, retry } = useListPages(
+	const approvals = useApprovals(user, !list && !locked, true);
+	const { data, rows, remote, retry, refetch } = useListPages(
 		["rds", list ? "list" : "desk", user, list ? search : "", list ? listFilters.values : null],
 		async (offset) => {
 			if (!list) {
@@ -55,16 +57,24 @@ export function Desk ({
 		},
 		!locked && sites.length > 0,
 	);
-	const mine = list ? [] : rows;
+	const responsible = sites.some((site) => site.responsible);
+	const pending = approvals.data?.data.items.filter((row) => row.canSign).length ?? approvalCount;
 	const groups = [
-		mine,
-		mine.filter((row) => row.materials),
-		mine.filter((row) => row.delivery === dayKey(today)),
-		mine.filter((row) => !row.recipient || !row.materials || !row.delivery),
-	];
-	const agenda = mine.filter((row) => row.delivery === dayKey(day));
+		{ status: "In Firma", label: "RdS in attesa della tua firma", Icon: PenLine, visible: true },
+		{ status: "Bozza", label: "RdS in bozza", Icon: FileText, visible: responsible },
+		{ status: "Rifiutata", label: "RdS rifiutate", Icon: FileX2, visible: responsible },
+		{
+			status: "Autorizzata", label: "RdS da consolidare", Icon: PackageCheck,
+			visible: sites.some((site) => site.ursResponsible),
+		},
+	].filter((group) => group.visible).map((group) => ({
+		...group,
+		count: group.status === "In Firma" ? pending : rows.filter((row) => row.status === group.status).length,
+	})).filter((group) => group.count > 0 || group.status === category);
+	const current = groups.find((group) => group.status === category) ?? groups[0];
 	const site = (row: Row) => sites.find((site) => site.id === row.siteId)?.name;
-	const candidates = list ? rows : groups[filter];
+	const candidates = list ? rows : rows.filter((row) => row.status === current?.status);
+	const agenda = candidates.filter((row) => row.delivery === dayKey(day));
 	const fields: Column<Row>[] = [
 		{
 			key: "number",
@@ -124,51 +134,52 @@ export function Desk ({
 						)}
 					</div>
 				</div>
-				{sites.some((site) => site.canCreate) && (
+				{list && sites.some((site) => site.canCreate) && (
 					<Link className={s.primary} to="/rds/nuova">
 						<Plus/>
 						Nuova RDS
 					</Link>
 				)}
 			</header>
-			{!sites.length ? (
+			{!list && groups.length > 0 && (
+				<div className={desk.cards}>
+					{groups.map(({ label, status, Icon, count }) => (
+						<button key={status} data-status={status} aria-pressed={status === current.status}
+						        onFocus={({ currentTarget }) => {
+							        if (currentTarget.matches(":focus-visible")) {
+								        currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" });
+							        }
+						        }}
+						        onClick={() => choose(status)}>
+							<Icon aria-hidden="true"/>
+							<span>{label}</span>
+							<strong>{count}</strong>
+						</button>
+					))}
+				</div>
+			)}
+			{!list && approvals.isError && current?.status !== "In Firma" && (
+				<button onClick={() => void approvals.refetch()}>Firme non disponibili. Riprova</button>
+			)}
+			{!list && current?.status === "In Firma" ? (
+				<ApprovalPanel embedded mine query={approvals} locked={locked} refresh={() => {
+					choose((active) => active ?? "In Firma");
+					refresh();
+					if (sites.length) void refetch();
+				}}/>
+			) : !list && !current ? (
+				<section className={s.panel}>
+					{retry ? <button onClick={retry}>Caricamento non riuscito. Riprova</button> :
+						<p role="status">{approvals.isPending || (sites.length && !data)
+							? "Caricamento…" : "Nessuna attività in sospeso."}</p>}
+				</section>
+			) : !sites.length ? (
 				<section className={s.panel}>
 					<h2>Le mie attività</h2>
 					<p>Nessun sito abilitato per le richieste di spedizione.</p>
 				</section>
 			) : (
 				<>
-					{!list && (
-						<div className={desk.cards}>
-							{filters.map((label, i) => (
-								<button
-									key={label}
-									aria-pressed={i === filter}
-									onClick={() => choose(i)}
-								>
-									<span>{label}</span>
-									<strong>
-										{i === 1 ? mine.reduce((sum, row) => sum + row.materials, 0) : groups[i].length}
-									</strong>
-									<em>
-										{
-											[
-												sites.length === 1 ? "1 sito" : sites.length + " siti",
-												groups[1].length + " RDS con merce",
-												"Data richiesta",
-												"Dati mancanti",
-											][i]
-										}
-									</em>
-									<i
-										style={{
-											backgroundPosition: (i % 2 ? "right" : "left") + " " + (i < 2 ? "top" : "bottom"),
-										}}
-									/>
-								</button>
-							))}
-						</div>
-					)}
 					<div className={list ? undefined : s.split}>
 						<section className={s.box}>
 							{list ? (
@@ -182,7 +193,7 @@ export function Desk ({
 									/>
 								</div>
 							) : (
-								<h2>{filter ? filters[filter] : "Le mie attività"}</h2>
+								<h2>{current.label}</h2>
 							)}
 							<ListView
 								label="Richieste di spedizione"
@@ -206,8 +217,8 @@ export function Desk ({
 										<h3>{search || listFilters.active ? "Nessun risultato" : "Nessuna richiesta"}</h3>
 										{search || listFilters.active
 											? "Prova con un altro termine."
-											: filter
-												? "Nessuna bozza in questa categoria."
+											: !list
+												? "Nessuna RdS in questa categoria."
 												: "Qui troverai le richieste salvate."}
 									</div>
 								}

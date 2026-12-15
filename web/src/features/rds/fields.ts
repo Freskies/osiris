@@ -121,7 +121,6 @@ export const boxFields = {
 } as const;
 export const approverFields = {
 	Approvazione: {
-		sequence: ["Sequenza", "text"],
 		division: ["Divisione", "site"],
 		role: ["Ruolo", "text"],
 		username: ["Utente", "text"],

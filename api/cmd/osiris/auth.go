@@ -43,11 +43,16 @@ func newHandler(db *sql.DB, webDir string, secure bool) http.Handler {
 	mux.HandleFunc("PUT /api/rds/{id}/boxes", auth.drafts)
 	mux.HandleFunc("GET /api/users", auth.requireAdmin(auth.listUsers))
 	mux.HandleFunc("POST /api/users", auth.requireAdmin(auth.createUser))
+	mux.HandleFunc("GET /api/approvals", auth.drafts)
+	mux.HandleFunc("GET /api/approvals/{id}", auth.drafts)
+	mux.HandleFunc("POST /api/approvals/{id}", auth.drafts)
 	mux.HandleFunc("GET /api/desk", auth.drafts)
 	mux.HandleFunc("POST /api/rds/query", auth.drafts)
 	mux.HandleFunc("GET /api/rds", auth.drafts)
 	mux.HandleFunc("POST /api/rds", auth.drafts)
 	mux.HandleFunc("POST /api/rds/{id}/revisions", auth.drafts)
+	mux.HandleFunc("POST /api/rds/{id}/cancel", auth.drafts)
+	mux.HandleFunc("GET /api/rds/approvers", auth.drafts)
 	mux.HandleFunc("GET /api/rds/parties", auth.drafts)
 	mux.HandleFunc("GET /api/rds/catalogs", auth.drafts)
 	mux.HandleFunc("GET /api/rds/materials", auth.drafts)
@@ -61,7 +66,7 @@ func newHandler(db *sql.DB, webDir string, secure bool) http.Handler {
 			w.Header().Set("Cache-Control", "no-store")
 			http.ServeFile(w, r, filepath.Join(webDir, "release.json"))
 		})
-		for _, route := range []string{"GET /{$}", "GET /admin", "GET /admin/tabelle", "GET /rds", "GET /rds/{id}"} {
+		for _, route := range []string{"GET /{$}", "GET /approvazioni", "GET /admin", "GET /admin/tabelle", "GET /rds", "GET /rds/{id}"} {
 			mux.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Cache-Control", "no-cache")
 				http.ServeFile(w, r, filepath.Join(webDir, "index.html"))
@@ -80,7 +85,7 @@ func (a auth) ready(w http.ResponseWriter, r *http.Request) {
 	err := a.db.QueryRowContext(r.Context(), `
 		SELECT to_regclass('app_users') IS NOT NULL AND to_regclass('login_sessions') IS NOT NULL
 			AND to_regclass('permission_audit') IS NOT NULL AND to_regclass('user_role_settings') IS NOT NULL
-			AND to_regclass('rds_sites') IS NOT NULL AND to_regclass('rds_access') IS NOT NULL
+			AND to_regclass('pending_approvals') IS NOT NULL AND to_regclass('rds_sites') IS NOT NULL AND to_regclass('rds_access') IS NOT NULL
 			AND to_regclass('rds_drafts') IS NOT NULL AND to_regclass('material_units') IS NOT NULL
 			AND to_regclass('reference_entries') IS NOT NULL AND to_regclass('phone_regions') IS NOT NULL
 	`).Scan(&schemaReady)

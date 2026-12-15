@@ -1,3 +1,4 @@
+import { selectDraftMaterial } from "./selectMaterial";
 import { expect, test } from "@playwright/test";
 import { saveDraft } from "./saveDraft";
 
@@ -14,6 +15,7 @@ test("draft saves, conflict, expiration and logout", async ({ page, context }) =
 	await page.goto(origin);
 	await login();
 	await expect(page.getByRole("heading", { name: "Scrivania" })).toBeVisible();
+	await page.getByTitle("Richieste di Spedizione").click();
 	await page.getByText("Nuova RDS").click();
 	await page.getByLabel("Sito", { exact: true }).press("ArrowDown");
 	await page.getByLabel("Sito", { exact: true }).press("Enter");
@@ -21,6 +23,7 @@ test("draft saves, conflict, expiration and logout", async ({ page, context }) =
 	await page.getByLabel("Causale", { exact: true }).press("Enter");
 	await page.getByLabel("Ragione sociale").fill("Officina Prova");
 	await page.getByText("Aggiungi merce").click();
+	await selectDraftMaterial(page, "RDS01");
 	await page.getByLabel("Descrizione materiale").fill("Test");
 	const quantity = page.getByLabel("Quantità");
 	await quantity.fill("3,25");
@@ -28,13 +31,13 @@ test("draft saves, conflict, expiration and logout", async ({ page, context }) =
 	const url = page.url();
 	await page.goto(url);
 	await page.getByRole("tab", { name: /Merce \(/ }).click();
-	await page.getByRole("button", { name: "Materiale 1" }).click();
+	await page.getByRole("button", { name: "RDS01" }).click();
 	await expect(quantity).toHaveValue("3,25");
 	await quantity.fill("4");
 	await saveDraft(page, 2, () => page.getByText("Salva bozza").click());
 	await page.reload();
 	await page.getByRole("tab", { name: /Merce \(/ }).click();
-	await page.getByRole("button", { name: "Materiale 1" }).click();
+	await page.getByRole("button", { name: "RDS01" }).click();
 	await expect(quantity).toHaveValue("4");
 	await quantity.fill("5");
 	await context.clearCookies();

@@ -32,27 +32,29 @@ type Props<Row> = {
 	unit?: string;
 	actions?: (row: Row) => ReactNode;
 	keepVisible?: (row: Row) => boolean;
-	openRow?: boolean;
+	openRow?: boolean | ((row: Row) => void);
+	actionsWidth?: number;
 	empty?: ReactNode;
 } & ({ remote: Remote; unit: string; filters: FilterState } | { remote?: undefined; filters?: FilterState });
 
 export function ListView<Row> ({
-											 label,
-											 columns,
-											 rows,
-											 rowKey,
-											 filters,
-											 unit,
-											 remote,
-											 actions,
-											 keepVisible,
-											 openRow,
-											 empty,
+	                               label,
+	                               columns,
+	                               rows,
+	                               rowKey,
+	                               filters,
+	                               unit,
+	                               remote,
+	                               actions,
+	                               keepVisible,
+	                               openRow,
+	                               actionsWidth = 72,
+	                               empty,
 										 }: Props<Row>) {
 	const local = useColumnFilters();
 	const state = filters ?? local;
 	const widths = columns.map((col) => col.width);
-	if (actions) widths.push(72);
+	if (actions) widths.push(actionsWidth);
 	const minWidth = widths.reduce((sum, width) => sum + width, 0);
 	// The original index is also the field path in an editable list.
 	const records = rows.map((row, index) => ({
@@ -116,7 +118,12 @@ export function ListView<Row> ({
 					</thead>
 					<tbody>
 					{visible.map(({ row, index, cells }) => (
-						<tr key={rowKey(row)} className={openRow ? s.openRow : undefined}>
+						<tr key={rowKey(row)} className={openRow === true ? s.openRow : openRow ? s.clickable : undefined}
+						    onClick={typeof openRow === "function" ? (event) => {
+							    if (event.target instanceof Element && !event.target.closest("button, a, input, select, textarea")) {
+								    openRow(row);
+							    }
+						    } : undefined}>
 							{columns.map((col) => {
 								const raw = cells[col.key];
 								const content = col.render

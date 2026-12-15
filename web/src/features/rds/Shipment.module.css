@@ -1,3 +1,9 @@
+.materialCode {
+	display: block;
+	padding: 0;
+	text-align: left;
+}
+
 .grid {
 	display: grid;
 	grid-template-columns: repeat(3, minmax(0, 1fr));

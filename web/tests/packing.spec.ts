@@ -1,4 +1,4 @@
-import { selectMaterial } from "./selectMaterial";
+import { selectDraftMaterial } from "./selectMaterial";
 import { expect, test } from "@playwright/test";
 import { saveDraft } from "./saveDraft";
 
@@ -14,7 +14,7 @@ test("open a row, split a material between packages and reopen the saved draft",
 	await page.mouse.click(cell.x + cell.width / 2, cell.y + cell.height / 2);
 	await expect(page.getByRole("heading", { name: "Riepilogo RDS" })).toBeVisible();
 	await expect(page.getByText("Salva bozza")).toBeHidden();
-	await page.getByTitle("Scrivania").click();
+	await page.getByTitle("Richieste di Spedizione").click();
 	await page.getByText("Nuova RDS").click();
 	await page.getByLabel("Sito", { exact: true }).click();
 	await expect(page.getByRole("listbox", { name: "Risultati Sito" }).getByRole("option")).toHaveText([
@@ -29,15 +29,15 @@ test("open a row, split a material between packages and reopen the saved draft",
 	await page.getByLabel("Causale", { exact: true }).press("Enter");
 	await page.getByLabel("Ordine d’acquisto").fill("PO-505");
 	await click("Aggiungi merce");
-	await selectMaterial(page, "ABC");
+	await selectDraftMaterial(page, "ABC");
 	await page.getByLabel("Quantità").fill("3,3");
 	await page.getByLabel("Peso netto unitario").fill("2");
 	await page.getByLabel("Refrigerato", { exact: true }).check();
 	await page.getByRole("tab", { name: "Approvazione (0)", exact: true }).click();
 	await click("Aggiungi approvatore");
-	await page.getByLabel("Divisione 1", { exact: true }).fill("orin");
-	await page.getByLabel("Divisione 1", { exact: true }).press("Enter");
-	await page.getByLabel("Ruolo 1").fill("PM");
+	const dialog = page.getByRole("dialog");
+	await dialog.getByLabel("Ruolo").selectOption("rds");
+	await dialog.getByRole("button", { name: "Aggiungi", exact: true }).click();
 	await page.getByRole("tab", { name: "Colli / Imballi (0)", exact: true }).click();
 	await click("Aggiungi collo");
 	const stackable = page.getByRole("checkbox", { name: "Colli sovrapponibili" });
@@ -64,7 +64,7 @@ test("open a row, split a material between packages and reopen the saved draft",
 	await click("ABC");
 	await expect(page.getByLabel("Refrigerato", { exact: true })).toBeChecked();
 	await page.getByRole("tab", { name: "Approvazione (1)", exact: true }).click();
-	await expect(page.getByLabel("Ruolo 1")).toHaveValue("PM");
+	await expect(page.getByRole("button", { name: "Modifica RdS" })).toBeVisible();
 	await page.getByRole("tab", { name: "Colli / Imballi (2)", exact: true }).click();
 	await click("Collo 2");
 	await expect(part).toHaveValue("2,2");

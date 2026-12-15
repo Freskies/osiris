@@ -204,10 +204,10 @@ function TextFilter ({
 				>
 					{failed ? (
 						<span role="alert">Caricamento non riuscito. Riapri il filtro.</span>
-					) : !options ? (
-						<span role="status">Caricamento…</span>
-					) : (
+					) : options ? (
 						!visible.length && <span role="status">Nessun valore trovato.</span>
+					) : (
+						<span role="status">Caricamento…</span>
 					)}
 					{options &&
 						visible.slice(0, limit).map((item) => (

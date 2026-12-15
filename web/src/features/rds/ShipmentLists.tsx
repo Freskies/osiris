@@ -2,6 +2,7 @@ import { ListView } from "../../shared/list/ListView";
 import type { useColumnFilters } from "../../shared/list/useColumnFilters";
 import { display, packed, product, quantityLabel, type Values } from "./DraftFields";
 import s from "../../App.module.css";
+import styles from "./Shipment.module.css";
 
 type ListProps = {
 	filters: ReturnType<typeof useColumnFilters>;
@@ -40,14 +41,14 @@ export function Materials ({ lines, boxes, filters, open }: Pick<Values, "lines"
 					value: ({ title, line }) => (title + " " + line.description).trim(),
 					render: ({ title, line }, index) => (
 						<>
-							<button type="button" onClick={() => open(index)}>
+							<button className={styles.materialCode} type="button" onClick={() => open(index)}>
 								{title}
 							</button>
-							<em>{line.description}</em>
+							{line.description && <em>{line.description}</em>}
 						</>
 					),
 				},
-				{ key: "lot", label: "Lotto", width: 115, value: ({ line }) => line.lot },
+				{ key: "lot", label: "Batch", width: 115, value: ({ line }) => line.lot },
 				{
 					key: "assigned",
 					label: "Nei colli",

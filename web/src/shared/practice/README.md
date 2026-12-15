@@ -1,6 +1,7 @@
 # Comporre una pratica
 
-Una pratica ha un solo modulo, un’intestazione con la freccia di ritorno, una sezione attiva, un riepilogo, le azioni e lo stato di
+Una pratica ha un solo modulo, un’intestazione con la freccia di ritorno, una sezione attiva, un riepilogo, le azioni e
+lo stato di
 salvataggio. La pagina mantiene la bozza sopra le sezioni, così cambiare scheda può smontare i campi senza perderne i
 valori. [Practice.module.css](Practice.module.css) gestisce il comportamento dell’intestazione, il riepilogo laterale e
 la resa degli errori. I campi disabilitati e in sola lettura condividono uno sfondo grigio chiaro. Gli errori hanno
@@ -61,7 +62,8 @@ return (
 ```
 
 Per aggiungere un comando sotto il riepilogo passa `actions` a `PracticeForm`. Il contesto `PracticeActions` lo porta
-a `PracticeLayout` insieme a Salva bozza quando il modulo è modificabile e ha variazioni. Per un comando di sezione passa
+a `PracticeLayout` insieme a Salva bozza quando il modulo è modificabile e ha variazioni. Per un comando di sezione
+passa
 `footerActions` a `PracticeLayout`. Usa `type="button"` per i comandi secondari.
 
 ## Quando si salva
@@ -69,6 +71,7 @@ a `PracticeLayout` insieme a Salva bozza quando il modulo è modificabile e ha v
 Nei campi della pratica Invio non salva la bozza. Sulle caselle di controllo cambia la spunta una sola volta per
 pressione. Le date e i selettori gestiscono Invio prima del modulo. Per salvare usa Salva bozza o Ctrl/Cmd+S.
 
+Ometti `backTo` nella consultazione modale per nascondere la freccia e la conferma di uscita.
 La freccia torna a `backTo` oppure, se ci sono modifiche, apre una conferma. Esc lascia aperta la pratica.
 Per Salva ed esci, `onSave(returnTo)` riceve la destinazione. La pagina esegue `handleSubmit` e naviga solo dopo
 il salvataggio riuscito. Per un salvataggio normale `returnTo` è assente.

@@ -1,7 +1,7 @@
 import { useCustom } from "@refinedev/core";
 import { useContext } from "react";
 import { useFormContext } from "react-hook-form";
-import { DraftContext, type Values } from "./DraftFields";
+import { DraftContext, MissingContext, type Values } from "./DraftFields";
 import { commonFields } from "./fields";
 import { CatalogPicker, type Entry } from "../../shared/catalog/CatalogPicker";
 import app from "../../App.module.css";
@@ -45,6 +45,7 @@ export function Accounting ({ index }: { index?: number }) {
 		method: "get",
 		queryOptions: { queryKey: ["rds", "accounting"], staleTime: 300000, retry: false },
 	});
+	const missing = useContext(MissingContext);
 	const { issue } = useContext(DraftContext);
 	const { watch, setValue } = useFormContext<Values>();
 	const path = (key: Key) => (index === undefined ? key : (`lines.${index}.${key}` as const));
@@ -90,6 +91,7 @@ export function Accounting ({ index }: { index?: number }) {
 	return (
 		<fieldset className={s.section}>
 			<legend>Dati contabili</legend>
+			{missing.has(path("project")) && <p className={s.fieldError}>Seleziona una commessa oppure un CdC.</p>}
 			{query.isError && (
 				<p role="alert">
 					Anagrafiche non disponibili.{" "}
@@ -114,7 +116,7 @@ export function Accounting ({ index }: { index?: number }) {
 								entries={key === "project" ? projects : key === "program" ? programs : centers}
 								allowText={key === "costCenter"}
 								disabled={!catalog}
-								invalid={issue?.name === name}
+								invalid={missing.has(name) || issue?.name === name}
 								onSelect={(code) => change(key, code)}
 							/>
 						);
@@ -128,7 +130,7 @@ export function Accounting ({ index }: { index?: number }) {
 							placeholder={"Cerca " + label}
 							entries={codes(pairs, key).map((code) => ({ code }))}
 							disabled={!catalog}
-							invalid={issue?.name === name}
+							invalid={missing.has(name) || issue?.name === name}
 							onSelect={(code) => change(key, code)}
 						/>
 					);

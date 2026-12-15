@@ -1,4 +1,4 @@
-import { selectMaterial } from "./selectMaterial";
+import { selectDraftMaterial } from "./selectMaterial";
 import { test, expect } from "@playwright/test";
 import { saveDraft } from "./saveDraft";
 
@@ -9,6 +9,7 @@ test("draft highlights the failing detail and shows quantities with their units"
 	await page.getByLabel("Password", { exact: true }).fill(process.env.SMOKE_PASSWORD!);
 	const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
 	await click("Accedi");
+	await page.getByTitle("Richieste di Spedizione").click();
 	await page.getByText("Nuova RDS").click();
 	await page.getByLabel("Sito", { exact: true }).press("ArrowDown");
 	await page.getByLabel("Sito", { exact: true }).press("Enter");
@@ -20,7 +21,7 @@ test("draft highlights the failing detail and shows quantities with their units"
 	const unit = page.getByRole("combobox", { name: "UM", exact: true });
 	await expect(unit).toHaveValue(/^NR/);
 	await quantity.fill("3");
-	await selectMaterial(page, "A001");
+	await selectDraftMaterial(page, "A001");
 	await click("Torna alla lista");
 	await expect(page.getByRole("columnheader", { name: "UM", exact: true })).toHaveCount(0);
 	await expect(page.locator("tbody tr").first().locator("td").first()).toHaveText("3");
@@ -28,7 +29,7 @@ test("draft highlights the failing detail and shows quantities with their units"
 	await page.getByLabel("Quantità").fill("2,5");
 	await page.getByRole("combobox", { name: "UM", exact: true }).fill("kg");
 	await page.getByRole("combobox", { name: "UM", exact: true }).press("Enter");
-	await selectMaterial(page, "B002", "kg");
+	await selectDraftMaterial(page, "B002", "kg");
 	const weight = page.getByLabel("Peso netto unitario");
 	await weight.fill("abc");
 	await page.getByRole("tab", { name: "Dati principali", exact: true }).click();

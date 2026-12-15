@@ -27,7 +27,10 @@ function Elenco({ righe }: { righe: Riga[] }) {
 - `rowKey` identifica il record. Il secondo argomento di `render` è l’indice originale prima dei filtri. Usalo per
 	aprire il dettaglio corretto di un array del modulo.
 - Ogni colonna dati ha il filtro. `actions` aggiunge una colonna separata per i comandi. Usa `openRow` quando la riga ha
-	un solo collegamento o pulsante principale. Per le righe con input, `keepVisible` protegge il campo in modifica o con
+	un solo collegamento o pulsante principale. Con più comandi passa a `openRow` una funzione che riceve la riga.
+	Collegala anche al pulsante principale per chi usa la tastiera. Il clic sui pulsanti non richiama la funzione di
+	riga. Usa `actionsWidth` per dimensionare la colonna azioni (72 px di base).
+	Per le righe con input, `keepVisible` protegge il campo in modifica o con
 	errore.
 - In locale la lista mostra tutte le righe filtrate. Passa `unit` per visualizzare il totale in fondo alla lista.
 - Con `remote` passa anche `unit` e accumula in `rows` i blocchi ricevuti per la ricerca e i filtri correnti.

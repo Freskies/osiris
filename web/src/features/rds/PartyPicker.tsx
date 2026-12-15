@@ -26,7 +26,7 @@ type Party = Details & {
 const recipientKey = (code: string) => ["rds", "recipient", code];
 
 export type PartyField = "recipient" | "owner" | "transferee" | "broker";
-type Props = { name: PartyField; label: string };
+type Props = { name: PartyField; label: string; invalid: boolean };
 
 function useRecipientDetails (code: string) {
 	// Restoring the list must never replace edits in a saved draft.
@@ -46,7 +46,7 @@ function useRecipientDetails (code: string) {
 	});
 }
 
-export function PartyPicker ({ name, label }: Props) {
+export function PartyPicker ({ name, label, invalid }: Props) {
 	const { control, getValues, setValue, watch } = useFormContext<Values>();
 	const recipient = name === "recipient";
 	const code = recipient ? watch("recipientCode") : "";
@@ -139,6 +139,7 @@ export function PartyPicker ({ name, label }: Props) {
 				<label htmlFor={id}>{label}</label>
 				<input
 					{...field}
+					aria-invalid={invalid}
 					id={id}
 					role="combobox"
 					autoComplete="off"

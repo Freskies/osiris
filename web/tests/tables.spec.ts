@@ -218,7 +218,7 @@ test("Una tipologia modificata in Admin è disponibile nella nuova RDS", async (
 	await dialog.getByLabel("Descrizione").fill(name);
 	await dialog.getByRole("button", { name: "Salva" }).click();
 	await expect(page.getByText(name, { exact: true })).toBeVisible();
-	await page.getByRole("link", { name: /Scrivania/ }).click();
+	await page.getByTitle("Richieste di Spedizione").click();
 	await page.getByText("Nuova RDS").click();
 	const kind = page.getByLabel("Tipologia", { exact: true });
 	await kind.fill(code);

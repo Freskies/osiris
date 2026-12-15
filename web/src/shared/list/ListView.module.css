@@ -15,6 +15,7 @@
 	max-width: 100%;
 }
 
+.clickable,
 .openRow {
 	position: relative;
 	cursor: pointer;
@@ -26,6 +27,8 @@
 	inset: 0;
 }
 
+.clickable:hover,
+.clickable:focus-within,
 .openRow:hover,
 .openRow:focus-within {
 	background: #f2f6ff;
