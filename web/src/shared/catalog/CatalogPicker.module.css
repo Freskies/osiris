@@ -20,15 +20,34 @@
 	padding-right: 32px;
 }
 
-.catalogInput svg {
-	position: absolute;
+.icon {
+	display: inline-flex;
+	vertical-align: middle;
+	margin-right: 8px;
+}
+
+.catalogInput > .icon {
+	left: 10px;
+}
+
+.party .icon + input {
+	padding-left: 38px;
+}
+
+.catalogInput > svg {
 	right: 10px;
+}
+
+.catalogInput > .icon,
+.catalogInput > svg {
+	position: absolute;
 	top: 50%;
 	transform: translateY(-50%);
 	pointer-events: none;
 }
 
-.party label + .catalogInput svg {
+.party label + .catalogInput > .icon,
+.party label + .catalogInput > svg {
 	top: calc(50% + 3px);
 }
 

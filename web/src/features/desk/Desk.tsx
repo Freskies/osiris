@@ -1,9 +1,10 @@
 import { ApprovalPanel, useApprovals } from "../rds/Approvals";
 import desk from "./Desk.module.css";
+import { SearchField } from "../../shared/SearchField";
 import { ListView, type Column } from "../../shared/list/ListView";
 import { useColumnFilters } from "../../shared/list/useColumnFilters";
-import { useState } from "react";
-import { Link } from "react-router";
+import { useEffect, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router";
 import { CalendarDays, ChevronLeft, ChevronRight, FileText, FileX2, PackageCheck, PenLine, Plus } from "lucide-react";
 import s from "../../App.module.css";
 
@@ -27,7 +28,7 @@ export function Desk ({
 	                      user,
 	                      refresh,
 	                      list,
-	                      }: {
+	                   }: {
 	directory: Directory;
 	locked: boolean;
 	user: string;
@@ -37,7 +38,10 @@ export function Desk ({
 	const today = new Date();
 	const [day, select] = useState(today);
 	const [search, find] = useState("");
-	const [category, choose] = useState<string>();
+	const { state } = useLocation();
+	const navigate = useNavigate();
+	const [category, choose] = useState<string | undefined>(state?.deskCategory);
+	const origin = { from: list ? "/rds" : "/" };
 	const listFilters = useColumnFilters();
 	const url = (offset: number, distinct = "") =>
 		"/api/rds/query?" + new URLSearchParams({ q: search, offset: String(offset), distinct });
@@ -72,6 +76,12 @@ export function Desk ({
 		count: group.status === "In Firma" ? pending : rows.filter((row) => row.status === group.status).length,
 	})).filter((group) => group.count > 0 || group.status === category);
 	const current = groups.find((group) => group.status === category) ?? groups[0];
+	const deskCategory = current?.status === "In Firma" ? undefined : current?.status;
+	useEffect(() => {
+		if (!list && deskCategory !== state?.deskCategory) {
+			navigate(".", { replace: true, state: { deskCategory } });
+		}
+	}, [list, deskCategory, state, navigate]);
 	const site = (row: Row) => sites.find((site) => site.id === row.siteId)?.name;
 	const candidates = list ? rows : rows.filter((row) => row.status === current?.status);
 	const agenda = candidates.filter((row) => row.delivery === dayKey(day));
@@ -83,7 +93,7 @@ export function Desk ({
 			rowHeader: true,
 			value: (row) => row.number + " " + (row.recipient || "Destinatario da indicare"),
 			render: (row) => (
-				<Link className={desk.record} to={row.self}>
+				<Link className={desk.record} to={row.self} state={origin}>
 					<FileText/>
 					<span>
 						{row.number}
@@ -105,7 +115,7 @@ export function Desk ({
 			label: "Stato",
 			width: list ? 110 : 105,
 			value: (row) => row.status,
-			render: (row) => <span className={s.badge}>{row.status}</span>,
+			render: (row) => <span className={s.badge} data-status={row.status}>{row.status}</span>,
 		},
 		{
 			key: "delivery",
@@ -135,7 +145,7 @@ export function Desk ({
 					</div>
 				</div>
 				{list && sites.some((site) => site.canCreate) && (
-					<Link className={s.primary} to="/rds/nuova">
+					<Link className={s.primary} to="/rds/nuova" state={origin}>
 						<Plus/>
 						Nuova RDS
 					</Link>
@@ -184,12 +194,12 @@ export function Desk ({
 						<section className={s.box}>
 							{list ? (
 								<div className={s.search}>
-									<input
-										type="search"
-										aria-label="Cerca richieste"
+									<SearchField
+										label="Cerca richieste"
+										clearLabel="Cancella ricerca richieste"
 										placeholder="Cerca pratica, sito, destinatario o richiedente"
 										value={search}
-										onChange={(e) => find(e.target.value)}
+										onChange={find}
 									/>
 								</div>
 							) : (
@@ -251,7 +261,7 @@ export function Desk ({
 								<div className={desk.events}>
 									<strong>Consegne richieste ({agenda.length})</strong>
 									{agenda.map((row) => (
-										<Link key={row.id} to={row.self}>
+										<Link key={row.id} to={row.self} state={origin}>
 											{row.recipient || "RDS"}
 											<em>
 												{site(row)} · {row.number}

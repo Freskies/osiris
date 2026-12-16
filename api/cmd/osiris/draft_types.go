@@ -53,7 +53,8 @@ type material struct {
 	Capex           string `json:"capex"`
 }
 type parcel struct {
-	ID string `json:"id"`
+	ID       string `json:"id"`
+	ParentID string `json:"parentId,omitempty"`
 	change
 	Mem            string            `json:"mem"`
 	BoxType        string            `json:"boxType"`
@@ -79,6 +80,10 @@ type approver struct {
 	Username string   `json:"username"`
 }
 type draftBody struct {
+	License     string `json:"license"`
+	PecpCecc    string `json:"pecpCecc"`
+	ExportNote  string `json:"exportNote"`
+	ExportText  string `json:"exportText"`
 	OpeningDate string `json:"openingDate"`
 	accounting
 	Completion          string     `json:"completion"`

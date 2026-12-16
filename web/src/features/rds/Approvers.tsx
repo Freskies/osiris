@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { dataProvider } from "../../dataProvider";
 import { CatalogPicker } from "../../shared/catalog/CatalogPicker";
+import { ClearButton } from "../../shared/SearchField";
 import { useEffect, useRef, useState } from "react";
 import { useFieldArray, useFormContext } from "react-hook-form";
 import {
@@ -12,7 +13,6 @@ import {
 	SeparatorHorizontal,
 	Trash2,
 	UsersRound,
-	X
 } from "lucide-react";
 import { separator, type Approver, type RecordData, type Values } from "./DraftFields";
 import type { Site } from "./types";
@@ -206,7 +206,7 @@ function ApproverDialog ({ sites, row, close, save }: {
 			<CatalogPicker name="approverUsername" label="Utente" placeholder="Cerca utente"
 			               value={username} entries={directory.data ?? []} onSelect={selectUser}
 			               emptyMessage={directory.isPending ? "Caricamento…" : "Nessun utente trovato"}/>
-			{username && <button type="button" aria-label="Cancella utente" onClick={() => selectUser("")}><X/></button>}
+			{username && <ClearButton label="Cancella utente" onClear={() => selectUser("")}/>}
 		</div>
 		{directory.isError ? <button type="button" onClick={() => void directory.refetch()}>
 			Caricamento utenti non riuscito. Riprova

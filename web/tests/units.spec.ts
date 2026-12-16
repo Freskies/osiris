@@ -32,7 +32,7 @@ test("draft highlights the failing detail and shows quantities with their units"
 	await selectDraftMaterial(page, "B002", "kg");
 	const weight = page.getByLabel("Peso netto unitario");
 	await weight.fill("abc");
-	await page.getByRole("tab", { name: "Dati principali", exact: true }).click();
+	await page.getByRole("tab", { name: "Dati Principali", exact: true }).click();
 	await click("Salva bozza");
 	await expect(page.getByRole("alert")).toContainText("Peso netto unitario");
 	await expect(weight).toHaveAttribute("aria-invalid", "true");
@@ -51,7 +51,7 @@ test("draft highlights the failing detail and shows quantities with their units"
 	await expect(page.getByText("Inserito da", { exact: true })).toHaveCount(2);
 	await expect(page.locator("dd").filter({ hasText: "admin" })).toHaveCount(4);
 	await expect(page.locator("dd").filter({ hasText: "—" })).toHaveCount(0);
-	await page.getByRole("tab", { name: "Dati principali", exact: true }).click();
+	await page.getByRole("tab", { name: "Dati Principali", exact: true }).click();
 	await expect(page.getByLabel("Completamento (%)")).toHaveCount(0);
 	await page.getByLabel("Causale", { exact: true }).fill("imballato");
 	await page.getByLabel("Causale", { exact: true }).press("Enter");

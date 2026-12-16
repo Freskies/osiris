@@ -130,7 +130,7 @@ export function ApprovalPanel ({ query, mine, locked, refresh, embedded = false 
 						          { key: "recipient", label: "Destinatario", width: 190, value: (row) => row.recipient },
 						          {
 							          key: "status", label: "Stato", width: 130, value: (row) => row.status,
-							          render: (row) => <span className={app.badge}>{row.status}</span>
+							          render: (row) => <span className={app.badge} data-status={row.status}>{row.status}</span>
 						          },
 						          {
 							          key: "role", label: "Firma", width: 150, value: (row) =>

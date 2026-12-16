@@ -6,13 +6,22 @@ here for day-to-day testing. A personal server is optional for testing the deplo
 ## Run from JetBrains on Windows
 
 Open the repository root in GoLand or another JetBrains IDE with the **Shell Script** plugin enabled. With Docker
-Desktop running and the prerequisites below installed, select **Osiris - Start** in the Run menu and click **Play**.
-The API starts PostgreSQL, applies migrations and seeds the local admin on first use. Open the URL printed by **Osiris -
-Frontend (wait for API)** and sign in with `admin` / `admin` on a fresh database. This launcher waits up to 90 seconds
-for `/api/ready` before starting Vite. If it times out, check the **Osiris - API** console. The standalone **Osiris -
-Frontend** configuration starts immediately.
+Desktop running and the prerequisites below installed, select a configuration in the Run menu and click **Play**.
 
-The IDE launchers use API port 8081. The manual commands below use the executable's default port, 8080.
+- **Osiris - Start** builds the API from the files on disk, starts PostgreSQL, applies migrations, seeds the local
+	admin on first use and launches the API and Vite in the background.
+- **Osiris - Restart** stops this checkout's launcher-managed API, Vite and preview, then performs the same startup.
+	Use it after changing Go code or migrations. PostgreSQL can stay running. Save any open drafts before restarting.
+- **Osiris - Stop** stops those processes and PostgreSQL, keeping the database volume.
+
+Wait for **Osiris ready**, then open or reload [Osiris](http://localhost:5173). Sign in with `admin` / `admin` on a
+fresh database. The launcher exits after checking that the new API owns port 8081 and responds to `/api/ready`, then
+checking the same endpoint through Vite on port 5173. Logs are in `tmp/local-testing/`. Use **Osiris - Stop** even
+after the run console closes. These commands do not fetch changes from Git.
+
+If a port is busy, try **Osiris - Restart**. If it remains busy, check the reported PID and close the conflicting
+program in its own console. The launchers leave unrelated programs and manually compiled API binaries alone.
+The manual commands below use the executable's default port, 8080.
 
 | Run configuration                                      | What it does                                                                                             |
 |--------------------------------------------------------|----------------------------------------------------------------------------------------------------------|
@@ -23,8 +32,8 @@ The IDE launchers use API port 8081. The manual commands below use the executabl
 | **Osiris - Frontend Preview**                          | Build and serve the frontend at `http://localhost:4173`. Leave the API running.                          |
 | **Osiris - Smoke Test**                                | Install Chromium if needed and run Playwright. Start the API and preview first.                          |
 
-Use the IDE's **Stop** button for API, frontend and preview. PostgreSQL keeps running until you run **Osiris - Stop
-PostgreSQL**. The API and test configurations read the resolved connection settings from Compose.
+For standalone configurations, the IDE's **Stop** button stops the selected process. **Osiris - Stop PostgreSQL**
+only stops the database. The API and test configurations read the resolved connection settings from Compose.
 If Go is installed only through the IDE and the launcher cannot find it, set `GOROOT` to the SDK folder in **Run >
 Edit Configurations** for the API and Go tests. Set `SMOKE_PASSWORD` in the smoke configuration if your local admin
 uses a different password. Use the manual commands below to rerun `npm ci` after the lockfile changes.
@@ -90,7 +99,8 @@ URL printed by Vite, usually `http://localhost:5173`. Sign in with `admin` / `ad
 The development launcher loads `db/dev-rds.sql` once for each new demonstration site. It grants the local
 admin access to those sites and adds fictitious drafts. Keep this fixture out of production. Membership in
 Admin alone grants no RDS access. RdS and Custom & Logistics cover all sites. Only the receiving and
-shipping office requires explicit sites. See [operational roles](documentation/implementation/RUOLI.md). Try **Nuova RDS**, add a material, press Ctrl+S in the quantity cell and
+shipping office requires explicit sites. See [operational roles](documentation/implementation/RUOLI.md). Try **Nuova
+RDS**, add a material, press Ctrl+S in the quantity cell and
 reload the resulting URL. In **Utenti → Aggiungi utente**, create a fictitious account, assign its roles and
 save the permissions. Sign in with the new credentials to check access. The **Amministratore** checkbox
 is independent of operational roles.
@@ -142,8 +152,9 @@ persistence, and logout.
 - If Docker cannot bind port 5432, set `POSTGRES_PORT=55432` (or another free port) in the root `.env` file and
 	run **Osiris - Start** again. The JetBrains launchers pick up the port automatically. When running the manual
 	PowerShell commands, use the same port in both PostgreSQL URLs.
-- If the API port is occupied, set `API_ADDR` in the API environment and `API_PROXY_TARGET` in the frontend and
-	preview environments to the same free port. For manual Vite runs you can set `API_PROXY_TARGET` in `web/.env.local`.
+- For custom ports, use the standalone configurations. Set `API_ADDR` in the API and `API_PROXY_TARGET`
+	in the frontend and preview environments to the same free port.
+	For manual Vite runs you can set `API_PROXY_TARGET` in `web/.env.local`.
 	Restart the API and Vite, and use that port for direct API checks.
 - When finished, stop the Go and Vite processes with **Ctrl+C**. Run `docker compose stop postgres` from the repository
 	root to stop PostgreSQL and keep the data for next time.

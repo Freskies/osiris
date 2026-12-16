@@ -11,13 +11,20 @@
 	riga apre la RdS in sola lettura. **Approva** e **Rifiuta** sono disponibili solo in **Azioni** nel dettaglio.
 	La Scrivania conta solo le richieste ancora da firmare. Per cambiare una decisione vai in **Tutte le approvazioni**.
 - Chi ha RdS di competenza può alternare le proprie bozze e le proprie richieste rifiutate. Chi ha URS di competenza
-	vede anche le richieste autorizzate da consolidare nelle proprie sedi. `GET /api/desk` applica le stesse condizioni
+	vede le richieste autorizzate delle proprie sedi finché restano da consolidare.
+	Le RDS consolidate restano consultabili nella lista RDS. `GET /api/desk` applica le stesse condizioni
 	del contatore. I filtri agiscono in locale. L’agenda segue la categoria scelta senza applicare i filtri di colonna.
 - In `/rds` sono visibili le RdS consentite dai [ruoli](../../../../documentation/implementation/RUOLI.md), anche in
 	assistenza. `POST /api/rds/query` riceve ricerca e offset
 	nell’URL e i filtri nel corpo. PostgreSQL applica i permessi e i filtri prima di restituire il totale e fino a 25
 	righe ordinate per ultima modifica e ID. [ListView](../../shared/list/README.md) carica altri blocchi scorrendo.
 	Con `distinct` il server calcola le opzioni della colonna anche per le righe ancora da scaricare.
+
+Quando apri una RdS dalla tabella o tramite agenda, la freccia e il tasto Indietro del browser ripristinano
+il blocco di partenza. La Scrivania registra la categoria nella voce corrente della cronologia con `replace`,
+così cambiare blocco non aggiunge passaggi. Le firme si aprono in una finestra sulla stessa pagina.
+
+In `/rds` la X di [SearchField](../../shared/SearchField.tsx) azzera la ricerca e mantiene i filtri di colonna.
 
 Il badge della Scrivania somma i conteggi di tutti i blocchi prima dei filtri. `deskCount` comprende bozze,
 richieste rifiutate e richieste da consolidare. `approvalCount` aggiunge le RdS in attesa della propria firma.

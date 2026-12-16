@@ -29,13 +29,9 @@ export function accountingDefaults (header: Values) {
 	return copy;
 }
 
-export function confirmAccounting (draft: Values) {
-	const rows = draft.lines.flatMap((line, index) =>
+export function accountingDifferences (draft: Values) {
+	return draft.lines.flatMap((line, index) =>
 		visibleFields.some((key) => line[key] !== draft[key]) ? [index + 1] : [],
-	);
-	return !rows.length || window.confirm(
-		"I dati contabili della merce differiscono dalla testata per le righe " + rows.join(", ") +
-		". Vuoi salvare comunque?",
 	);
 }
 
@@ -45,7 +41,7 @@ export function Accounting ({ index }: { index?: number }) {
 		method: "get",
 		queryOptions: { queryKey: ["rds", "accounting"], staleTime: 300000, retry: false },
 	});
-	const missing = useContext(MissingContext);
+	const { missing, pending } = useContext(MissingContext);
 	const { issue } = useContext(DraftContext);
 	const { watch, setValue } = useFormContext<Values>();
 	const path = (key: Key) => (index === undefined ? key : (`lines.${index}.${key}` as const));
@@ -114,6 +110,7 @@ export function Accounting ({ index }: { index?: number }) {
 								value={value}
 								description={watch(path(`${key}Name`))}
 								entries={key === "project" ? projects : key === "program" ? programs : centers}
+								pending={pending.has(name)}
 								allowText={key === "costCenter"}
 								disabled={!catalog}
 								invalid={missing.has(name) || issue?.name === name}

@@ -35,6 +35,13 @@ visibilità, permessi, versioni e transizioni consentite.
 La pagina possiede i dati di dominio. I componenti condivisi ricevono valori, azioni e contenuto React. Una regola, come
 il divieto di eliminare merce già assegnata, resta nella cartella della pratica che conosce quella regola.
 
+## Campi di ricerca
+
+Usa [SearchField](shared/SearchField.tsx) per le ricerche a testo libero. Passa il valore e la funzione che
+aggiorna la ricerca in `onChange`. La X invia una stringa vuota e riporta il focus nel campo. Imposta
+`clearLabel` per distinguere i pulsanti nella stessa pagina. Per cancellare una selezione accanto a un
+selettore usa `ClearButton`. Entrambi riservano 44 px di larghezza al pulsante.
+
 ## Navigazione da tastiera
 
 Ogni schermata deve essere facile da usare senza mouse. Mantieni il focus visibile e ordina i controlli secondo il

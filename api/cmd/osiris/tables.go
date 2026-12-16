@@ -34,6 +34,10 @@ func (a auth) tableRequest(w http.ResponseWriter, r *http.Request, selections ma
 	var source string
 	var args []any
 	switch kind {
+	case "licenses":
+		source = "SELECT code,name FROM trade_licenses"
+	case "export_notes":
+		source = "SELECT code,name,document,template,secondary FROM export_notes"
 	case "sites":
 		user, err := a.currentIdentity(r)
 		if err != nil || !user.IsAdmin {
@@ -141,6 +145,7 @@ func (a auth) tableRequest(w http.ResponseWriter, r *http.Request, selections ma
 	var row struct {
 		Program, Project, Cig, Cup, Party, Attention, Prefix                               string
 		Closed                                                                             bool
+		Document, Template, Secondary                                                      string
 		Code, Name, Registry                                                               string
 		Default                                                                            bool `json:"is_default"`
 		Name2, Category, Eori, Street, Street2, City, Province, Phone, Email, Pec, Website string
@@ -165,6 +170,18 @@ func (a auth) tableRequest(w http.ResponseWriter, r *http.Request, selections ma
 	}
 	var stmt string
 	switch kind {
+	case "licenses":
+		args = []any{row.Code, row.Name}
+		stmt = "UPDATE trade_licenses SET name=$2 WHERE code=$1"
+		if create {
+			stmt = "INSERT INTO trade_licenses(code,name) VALUES($1,$2)"
+		}
+	case "export_notes":
+		args = []any{row.Code, row.Name, row.Document, strings.TrimSpace(row.Template), row.Secondary}
+		stmt = "UPDATE export_notes SET name=$2,document=$3,template=$4,secondary=$5 WHERE code=$1"
+		if create {
+			stmt = "INSERT INTO export_notes(code,name,document,template,secondary) VALUES($1,$2,$3,$4,$5)"
+		}
 	case "sites":
 		if create {
 			http.Error(w, "Forbidden", 403)

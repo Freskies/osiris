@@ -53,11 +53,13 @@ test("errori di firma su più sezioni e blocco dopo l'invio", async ({ page }) =
 	await submit.click();
 	const code = page.getByLabel("Codice materiale", { exact: true });
 	await expect(code).toHaveValue("M1");
+	await expect(page.getByText("Controlla i materiali M1, M2.")).toBeVisible();
 	const batch = page.getByLabel("Batch");
 	await expect(batch).toHaveAttribute("aria-invalid", "true");
 	await batch.fill("B1");
 	await submit.click();
 	await expect(code).toHaveValue("M2");
+	await expect(page.getByText("Controlla il materiale M2.")).toBeVisible();
 	await expect(batch).toHaveAttribute("aria-invalid", "true");
 	await batch.fill("B2");
 	await submit.click();

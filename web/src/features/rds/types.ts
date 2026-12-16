@@ -2,6 +2,7 @@ export type Site = {
 	id: string;
 	name: string;
 	canCreate: boolean;
+	canPack?: boolean;
 	responsible: boolean;
 	ursResponsible?: boolean;
 	code: string;
@@ -27,6 +28,9 @@ export type Catalogs = {
 	causes?: Option[];
 	kinds?: Option[];
 	porto?: Option[];
+	packaging?: Option[];
+	licenses?: Option[];
+	exportNotes?: (Option & { template: string })[];
 	materialTypes?: Option[];
 	choices?: Option[];
 	incoterms?: Option[];

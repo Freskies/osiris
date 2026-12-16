@@ -1,8 +1,8 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { dataProvider } from "../../dataProvider";
-import { useEffect, useId, useRef, useState } from "react";
+import { useContext, useEffect, useId, useRef, useState } from "react";
 import { useController, useFormContext } from "react-hook-form";
-import type { Values } from "./DraftFields";
+import { MissingContext, type Values } from "./DraftFields";
 import { phoneFields } from "./contacts";
 import { CatalogPicker } from "../../shared/catalog/CatalogPicker";
 import s from "../../shared/catalog/CatalogPicker.module.css";
@@ -55,6 +55,7 @@ export function PartyPicker ({ name, label, invalid }: Props) {
 	const details = useRecipientDetails(code);
 	const addresses = details.data?.addresses ?? [];
 	const manual = useRef<Pick<Values, "address" | "country" | "countryCode" | "contact" | "phone" | "phoneCountry"> | null>(null);
+	const { pending } = useContext(MissingContext);
 	const { field } = useController({ name, control });
 	const id = useId();
 	const [open, setOpen] = useState(false);
@@ -139,6 +140,7 @@ export function PartyPicker ({ name, label, invalid }: Props) {
 				<label htmlFor={id}>{label}</label>
 				<input
 					{...field}
+					data-pending={pending.has(name) || undefined}
 					aria-invalid={invalid}
 					id={id}
 					role="combobox"

@@ -16,9 +16,26 @@ flowchart LR
 	W -->|409| C[Conserva i valori e mostra il conflitto]
 ```
 
-## Tornare alla lista
+Le schede **Dati Principali**, **Merce** e **Colli / Imballi** raccolgono i dati della spedizione.
+Un separatore le distingue da **Allegati**, **Trade Compliance** e **Approvazione**. Per ora **Allegati** apre un
+pannello vuoto.
 
-La freccia prima del numero RDS torna a `/rds`. Se ci sono modifiche puoi salvarle e uscire, uscire senza salvarle
+## Trade Compliance
+
+In [Trade Compliance](TradeCompliance.tsx) scegli la licenza e inserisci i riferimenti PECP/CECC.
+Export Controlled, Ex Art. 28 e Legge 185/90 sono in sola lettura. Ciascuna spunta appare appena almeno una
+riga Merce ha il controllo attivo e scompare quando togli o elimini l’ultima riga interessata. Il calcolo usa
+tutte le righe della bozza, anche quelle escluse dai filtri.
+
+Scegli una voce in **Note Controlled** per copiare il modello nel testo modificabile. Per sostituire o eliminare
+un testo personalizzato serve conferma. La RDS conserva codice e testo separatamente, così un aggiornamento
+delle [tabelle di base](../tables/README.md) lascia invariata la nota salvata.
+
+## Tornare alla schermata di partenza
+
+La freccia prima del numero RDS torna indietro nella cronologia alla lista o al blocco della Scrivania
+da cui hai aperto la pratica. Il primo salvataggio conserva la provenienza. Per un link diretto la freccia
+apre `/rds`. Se ci sono modifiche puoi salvarle e uscire, uscire senza salvarle
 o restare nella pratica. Con **Salva ed esci** l’editor attende la conferma del server. Un errore di validazione
 o un conflitto lascia la bozza aperta. Per salvare e continuare usa **Salva bozza** nel pannello **Azioni** sotto
 il riepilogo, oppure Ctrl/Cmd+S. Il pulsante compare solo se la pratica è modificabile e ci sono variazioni.
@@ -69,11 +86,22 @@ Le causali arrivano da Admin → Tabelle → Tipi causali. La migrazione inizial
 13 novembre 2026. La bozza salva la descrizione, così una rinomina vale solo per le nuove selezioni.
 Digita anche solo una parte della causale, per esempio `libraz` per trovare sia la calibrazione sia il relativo reso.
 
-La causale è obbligatoria anche per salvare una bozza. Se manca, il modulo riapre Dati principali e porta il focus
+La causale è obbligatoria anche per salvare una bozza. Se manca, il modulo riapre Dati Principali e porta il focus
 sul campo. Il server rifiuta anche valori composti da soli spazi. Le vecchie causali a testo libero restano
 selezionate nelle rispettive pratiche per evitare di cambiare il significato di una spedizione già registrata.
 
 ## Salvataggio e invio in firma
+
+Il rosso indica subito un campo che blocca il salvataggio. L’arancione indica un dato ancora vuoto che servirà
+per la firma o, per i bollini MEM modificabili, per il consolidamento. Puoi salvare la bozza con campi arancioni.
+Se l’invio in firma fallisce, i campi richiesti dal server diventano rossi finché li completi o torni a salvare
+la bozza. La correzione aggiorna il colore mentre scrivi.
+
+[DraftFields](DraftFields.tsx) applica le regole della bozza e della firma anche alle righe appena aggiunte.
+Controlla i formati numerici e richiede misure positive per i colli annidati e i loro contenitori.
+[Editor](Editor.tsx) ripete i controlli sui valori correnti sia con il pulsante sia con Ctrl/Cmd+S.
+Anche email e telefono del broker, se compilati, devono essere validi. Per il broker usa il prefisso
+internazionale per i numeri esteri. Senza prefisso il controllo usa l’Italia.
 
 Per salvare una bozza bastano sito e causale. Ogni merce aggiunta richiede codice materiale e tipologia.
 Se lasci vuota la data di apertura, alla creazione il database usa la data italiana corrente e nelle modifiche
@@ -89,10 +117,13 @@ CIG e CUP restano facoltativi. Rispondi a Dangerous e raggi X anche in caso nega
 accanto. Le caselle sono facoltative e richiedono il dettaglio associato solo quando le selezioni.
 
 Una risposta HTTP 422 con codice `required_fields` elenca in `fieldErrors` i campi mancanti di tutte le righe.
-L’editor evidenzia i campi in rosso. Ha precedenza la testata. Dopo averla completata, premi di nuovo **Invia in firma**
+L’avviso elenca i codici dei materiali da correggere nell’ordine della pratica. Se manca il codice, indica il numero
+della riga. L’editor evidenzia i campi in rosso. Ha precedenza la testata. Dopo averla completata, premi di nuovo
+**Invia in firma**
 per aprire la prima merce incompleta nell’ordine della pratica. La pratica resta modificabile.
 Gli ID locali permettono di distribuire la quantità tra i colli prima del primo salvataggio. Il server salva
-il documento JSONB, lo stato e le eventuali firme in una transazione. Una pratica in firma si apre in sola lettura.
+il documento JSONB, lo stato e le eventuali firme in una transazione. In firma resta modificabile solo la sezione
+imballi per l’ufficio della sede.
 
 ## Date
 
@@ -130,7 +161,7 @@ Le bozze esistenti conservano la valuta scelta e l’eventuale luogo Incoterms, 
 
 ## Dati contabili
 
-In Dati principali, subito dopo Ordini e contratti, scegli la commessa, il programma e il centro di costo.
+In Dati Principali, subito dopo Ordini e contratti, scegli la commessa, il programma e il centro di costo.
 Con Tab passi da Valuta a Commessa e, dopo i dati contabili, prosegui con Altre informazioni.
 Su Obbligo collaudo premi Invio per mettere o togliere la spunta senza salvare. Se la togli, Dettagli collaudo
 si svuota e si disabilita.
@@ -141,9 +172,12 @@ Nella lista **Materiali**, il filtro **Materiale** cerca nel codice e nella desc
 Usa **Batch** per filtrare per lotto.
 
 **Aggiungi merce** copia dalla testata commessa, programma, CdC, descrizioni, CIG e CUP. Ogni riga resta indipendente.
-Salva bozza, Ctrl/Cmd+S e Salva ed esci confrontano i cinque codici con quelli attuali della testata e chiedono
-una sola conferma per le righe diverse. Annulla conserva la bozza. Chi può modificare solo i colli non riceve la
-domanda.
+Salva bozza, Ctrl/Cmd+S, Salva ed esci e Invia in firma confrontano i cinque codici con quelli della testata.
+Una finestra elenca le righe diverse. **Annulla** o Esc conserva la bozza senza salvarla. **Salva comunque**
+mantiene le differenze. **Uniforma alla testata e salva** copia su tutte le righe anche le descrizioni e i campi
+contabili vuoti. La copia avviene nella bozza locale così resta disponibile se il server rifiuta il salvataggio.
+La conferma riprende l’azione scelta, compresa l’uscita o l’invio in firma. Chi modifica solo i colli salta il
+controllo.
 
 In **Codice materiale** digita parte del codice SAP o della descrizione. [MaterialPicker](MaterialPicker.tsx)
 interroga `GET /api/rds/materials?q=…` e mostra fino a 60 risultati, con precedenza al codice esatto.
@@ -173,7 +207,8 @@ una delle sedi spuntate. La scelta di un utente disabilita ruolo e sedi. **Cance
 La nomina personale salva solo il nome utente. Senza utente, la richiesta è per ruolo e richiede una sola firma,
 anche con più sedi. Per l’Ufficio occorre almeno una sede. RdS e Custom & Logistics valgono per tutte le sedi.
 
-Il popup usa CatalogPicker. `GET /api/rds/approvers` verifica il permesso di invio e restituisce solo i nomi
+Il popup usa CatalogPicker e [ClearButton](../../shared/SearchField.tsx) per rimuovere la selezione.
+`GET /api/rds/approvers` verifica il permesso di invio e restituisce solo i nomi
 utente, filtrati per `role` e parametri `site` ripetuti. Le vecchie assegnazioni all’Ufficio conservano come
 sede la divisione salvata. La migrazione 17 estende le firme già in corso senza duplicarle.
 
@@ -185,7 +220,7 @@ righe.
 [assignments](DraftFields.tsx) numera i gruppi non vuoti e scarta i separatori iniziali, ripetuti e finali.
 La riapertura ricostruisce un separatore a ogni cambio di gruppo.
 
-Con almeno una merce e un approvatore, **Invia in firma** salva anche le modifiche locali e blocca la RDS.
+Con almeno una merce e un approvatore, **Invia in firma** salva anche le modifiche locali e blocca i dati da approvare.
 Il server verifica permessi, versione e assegnazioni nella stessa transazione. Solo la Scrivania mostra
 il numero di firme attive. Il comando **Aggiungi separatore** inserisce una riga trascinabile.
 La pagina distingue una coda vuota da un errore del servizio. In caso di errore mostra subito **Riprova**.
@@ -227,8 +262,8 @@ flowchart LR
 	Rifiutata -->|Nuova revisione| Bozza
 ```
 
-[Il server](../../../../api/cmd/osiris/approvals.go) blocca la RDS per ogni decisione. Le firme dello stesso
-gruppo condividono la versione della pratica fino alla chiusura del gruppo. La vista `pending_approvals`
+[Il server](../../../../api/cmd/osiris/approvals.go) blocca la RDS per ogni decisione. Ogni firma e ogni
+salvataggio dei colli incrementano la versione della pratica. La vista `pending_approvals`
 seleziona solo il primo gruppo incompleto e verifica i ruoli correnti anche quando arriva la decisione.
 I test sono in [approvals.spec.ts](../../../tests/approvals.spec.ts)
 e [auth_test.go](../../../../api/cmd/osiris/auth_test.go).
@@ -244,9 +279,51 @@ e [auth_test.go](../../../../api/cmd/osiris/auth_test.go).
 | Assegnare quantità, calcolare residui e pesi               | [Contents.tsx](Contents.tsx), [DraftFields.tsx](DraftFields.tsx)                              |
 | Aggiungere una sezione o aprire il dettaglio con un errore | [Shipment.tsx](Shipment.tsx)                                                                  |
 
-Merce e Colli mantengono due stati filtro distinti sopra i pannelli. La lista passa l’indice originale al dettaglio. Le
-quantità assegnate sono legate all’ID della riga. I totali usano tutte le righe della bozza anche quando l’operatore ne
-vede solo una parte. Il contenuto del collo mantiene visibili la cella in modifica e le righe con errori.
+Merce conserva i filtri sopra il pannello. In **Colli / Imballi** ogni scheda mostra Box ID e, se presente, il
+bollino MEM. Apri la scheda per modificare il collo. L’icona arancione apre la tabella della merce diretta in sola
+lettura. Il titolo mostra il Box ID e, se disponibile, il peso netto totale in kg, anche quando filtri la tabella.
+Con **Aggiungi collo** crea ogni imballo al livello principale. Per raggruppare più colli già pronti, crea
+un altro collo e trascina le loro schede al suo interno. Per estrarre un collo trascinalo sullo sfondo.
+Lo spostamento avviene solo tramite trascinamento e include tutti i figli.
+Eliminare un collo libera le quantità dirette e sposta i figli al livello del collo eliminato.
+
+Prima di spostare un collo in un altro, [Shipment](Shipment.tsx) invia identificativi, Box ID, relazioni e misure
+a `POST /api/rds/boxes/fit`. Gli errori mostrano il Box ID della scheda interessata. Se manca, usano
+«Collo» e il numero progressivo. Se la verifica fallisce, lo spostamento non viene applicato. Chiudi l’avviso con la X a
+destra. Se riprovi lo stesso spostamento, la verifica si ripete.
+Le modifiche alle misure
+avviano una nuova verifica. Il [server](../../../../api/cmd/osiris/fit.go) ripete il controllo al salvataggio.
+Per annidare servono tre misure positive in cm sia sul padre sia su ciascun figlio. Il calcolo considera i colli
+come parallelepipedi, usa tutto lo spazio dichiarato dal padre e prova le rotazioni ortogonali. Per ogni coppia che
+si sovrappone prova a separarla lungo ciascun asse nei due versi. Il controllo riguarda i figli diretti a ogni
+livello. La merce sfusa non ha dimensioni. Se la ricerca supera il limite di lavoro, un errore specifico blocca il
+salvataggio senza dichiarare impossibile la disposizione.
+
+In **Tipo imballo** cerca per codice o descrizione, anche per gli imballi interni. Il menu usa
+[Tipi imballo](../tables/README.md) e mostra il nome completo. Salva il codice in `boxType`.
+[PackagingIcon](PackagingIcon.tsx) associa la stessa icona al singolare e al plurale nel menu, nel campo
+e sulla scheda del collo. Per i tipi aggiunti al catalogo usa un pacco generico.
+In **Identificazione collo**, **Note** usa `boxDescription` per conservare le descrizioni delle bozze esistenti.
+Il server verifica i nuovi codici anche quando salvi solo i colli. Confronta gli ID dei colli per conservare
+i valori storici a testo libero finché non cambi tipo.
+
+Nel dettaglio del collo, **Contenuto** elenca materiali, descrizioni, quantità assegnate e pesi. Con **Gestisci merce**
+seleziona le righe e ripartisci le quantità disponibili. **Conferma** o Ctrl/Cmd+S applica le modifiche alla bozza
+locale. Con Annulla, Esc o un clic fuori dalla finestra puoi salvare le modifiche nella bozza, scartarle o continuare
+a modificare. Se nulla è cambiato la finestra si chiude subito. **Salva bozza** registra la pratica sul server.
+
+Nei campi e nelle tabelle leggi l’unità accanto al valore, per esempio **45 kg** o **120 cm**.
+Digita solo il numero. I filtri e i calcoli usano il valore senza suffisso.
+
+Il peso netto è in sola lettura. Per un contenitore il netto è la somma dei lordi dei figli diretti, senza aggiungere
+la merce sfusa. Se manca un lordo, il netto resta vuoto. Per un collo senza figli il calcolo usa la quantità
+assegnata a ogni riga diretta per il peso unitario,
+anche per le righe escluse dai filtri. Se manca un peso o il collo è vuoto, il netto resta vuoto.
+Il lordo inferiore al netto e la tara negativa producono subito un errore e bloccano il salvataggio.
+Il server ricalcola il netto dalle assegnazioni quando i pesi sono disponibili e controlla i valori ricevuti.
+Inserisci la tara per ottenere il lordo o il lordo per ottenere la tara. Il form e il salvataggio usano
+`boxWeights` anche quando il peso unitario cambia nella scheda Merce. Alla riapertura, se entrambi i valori
+sono presenti, la tara resta fissa perché dipende dall’imballo.
 
 La versione serve a rilevare modifiche simultanee e resta interna per evitare confusione con le revisioni della RDS.
 Quando il browser riprende il focus, `Editor` controlla la versione. Una bozza modificata rimane locale. Il salvataggio
@@ -259,8 +336,32 @@ e [material](../../../tests/material.spec.ts).
 
 ## Permessi per sede
 
+Il badge indica lo stato della pratica. I comandi disponibili e i campi abilitati riflettono i permessi
+dell’operatore. Evita avvisi fissi che ripetono lo stato o spiegano il ruolo. Mantieni le conferme,
+i motivi di rifiuto e gli errori che richiedono un intervento.
+
 La vista `rds_access` determina le azioni lato server. RdS permette la compilazione in tutte le sedi e
 Custom & Logistics consente la lettura globale. Nelle sedi selezionate l’Ufficio Ricezione & Spedizione può
-modificare i colli di una bozza. Con la sola azione `pack`, l’editor abilita la sezione Colli / Imballi e invia
-sito, versione e colli a `PUT /api/rds/{id}/boxes`. Il server valida le quantità contro le righe salvate e
-aggiorna solo i colli. La competenza riguarda la Scrivania e non cambia i permessi di accesso manuale.
+modificare i colli in **Bozza**, **In Firma** e **Autorizzata**. Solo questo ruolo nella sede della RDS può inserire o
+modificare i bollini
+MEM (`canPack`). Gli altri operatori li vedono in sola lettura. Con la sola azione `pack`, l’editor abilita la
+sezione Colli / Imballi e invia sito, versione e colli a `PUT /api/rds/{id}/boxes`. Il server valida le quantità contro
+le righe salvate e aggiorna solo i colli. La competenza riguarda la Scrivania e non cambia i permessi di accesso
+manuale.
+
+## Consolidamento
+
+Apri la RDS dalla Scrivania o dalla lista. In **Colli / Imballi** puoi creare, eliminare e annidare i colli,
+ridistribuire la merce e cambiare i bollini. In firma e dopo l’autorizzazione usa **Salva colli** o Ctrl/Cmd+S
+anche per un imballaggio parziale. Testata, righe e firme restano invariate.
+
+**Consolida** compare per l’Ufficio della sede su una RDS autorizzata quando hai assegnato tutta la quantità
+di ogni riga e ogni collo, compresi contenitori e colli interni, ha un MEM. La finestra di conferma avvisa che
+non potrai più modificare nemmeno i colli e gli imballi. **Torna alla RDS** o Esc chiude la finestra
+e conserva le modifiche locali senza salvarle.
+
+**Conferma consolidamento** invia anche le modifiche in corso con `consolidate: true`. Il server ricontrolla
+permessi, stato, versione, quantità e MEM nella stessa transazione. La RDS esce dalla Scrivania.
+Puoi consultarla dalla lista RDS. Il badge **Consolidata** accanto al numero indica lo stato della pratica.
+Tutte le sezioni sono in sola lettura anche per l’Ufficio
+della sede. Il server blocca modifiche ai colli, annullamento e ulteriori consolidamenti.

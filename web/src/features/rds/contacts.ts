@@ -24,12 +24,16 @@ export function phoneFields (value: string, code: string) {
 
 const emailPattern = /^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i;
 
-export function contactErrors ({ contact, email, phone, phoneCountry }: Values) {
+export function contactErrors ({ contact, email, phone, phoneCountry, brokerEmail, brokerPhone }: Values) {
 	return {
 		contact: contact.trim() && !/^(?=.*\p{L})[\p{L}\p{M} .’'ʼ‐‑-]+$/u.test(contact.trim())
 			? "Inserisci il nome del referente."
 			: "",
 		email: email.trim() && !emailPattern.test(email.trim()) ? "Inserisci un indirizzo email valido." : "",
+		brokerEmail: brokerEmail.trim() && !emailPattern.test(brokerEmail.trim()) ? "Inserisci un indirizzo email valido." : "",
+		brokerPhone: brokerPhone.trim() && !parsePhone(brokerPhone, "IT")
+			? "Inserisci un numero italiano o usa il prefisso internazionale."
+			: "",
 		phone: phone.trim() && !parsePhone(phone, phoneCountry) ? "Verifica il paese e il numero di telefono." : "",
 	};
 }

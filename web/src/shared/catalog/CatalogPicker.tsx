@@ -1,8 +1,8 @@
-import { useId, useMemo, useRef, useState } from "react";
+import { type ReactNode, useId, useMemo, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import s from "./CatalogPicker.module.css";
 
-export type Entry = { code: string; description?: string | null; label?: string; keywords?: string };
+export type Entry = { code: string; description?: string | null; label?: string; keywords?: string; icon?: ReactNode };
 type Props = {
 	name: string;
 	label: string;
@@ -20,6 +20,7 @@ type Props = {
 	required?: boolean;
 	disabled?: boolean;
 	invalid?: boolean;
+	pending?: boolean;
 	onSelect: (code: string) => void;
 };
 
@@ -30,7 +31,7 @@ export function CatalogPicker ({
 	                               name, label, value, description, entries, hideLabel, clearable = true,
 	                               confirmOnBlur = true, allowText, fallbackLabel,
 	                               placeholder = "Cerca codice o descrizione", required, disabled,
-	                               invalid, onSelect, onSearch, emptyMessage,
+	                               invalid, pending, onSelect, onSearch, emptyMessage,
 										 }: Props) {
 	const id = useId();
 	const list = useRef<HTMLDivElement>(null);
@@ -98,6 +99,7 @@ export function CatalogPicker ({
 		<div className={hideLabel ? s.party + " " + s.compact : s.party}>
 			{!hideLabel && <label htmlFor={id}>{label}</label>}
 			<div className={s.catalogInput}>
+				{selected?.icon && search === undefined && <span className={s.icon}>{selected.icon}</span>}
 				<input
 					id={id}
 					name={name}
@@ -109,6 +111,7 @@ export function CatalogPicker ({
 					disabled={disabled}
 					value={search ?? display}
 					title={search === undefined ? display : undefined}
+					data-pending={pending || undefined}
 					aria-invalid={invalid}
 					aria-describedby={invalid ? "draft-error" : undefined}
 					aria-autocomplete="list"
@@ -181,6 +184,7 @@ export function CatalogPicker ({
 								onMouseDown={(event) => event.preventDefault()}
 								onClick={() => close(item.code)}
 							>
+								{item.icon && <span className={s.icon}>{item.icon}</span>}
 								<strong>{item.label ?? item.code}</strong>
 								{item.description && " · " + item.description}
 							</div>

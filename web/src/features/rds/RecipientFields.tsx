@@ -14,14 +14,15 @@ export function CountryField ({ origin }: { origin?: `lines.${number}` }) {
 	const { catalogs } = useContext(DraftContext);
 	const { watch, setValue, getValues } = useFormContext<Values>();
 	const name = origin ? `${origin}.origin` as const : "country";
-	const invalid = useContext(MissingContext).has(name);
+	const { missing, pending } = useContext(MissingContext);
+	const invalid = missing.has(name);
 	const codeName = origin ? `${origin}.originCode` as const : "countryCode";
 	const [country, code, addressId] = watch([name, codeName, "recipientAddressId"]);
 	if (!origin && addressId) {
 		return (
 			<label>
 				Nazione
-				<input aria-invalid={invalid} name="country" readOnly value={caption(country, code)}/>
+				<input aria-invalid={invalid} data-pending={pending.has(name) || undefined} name="country" readOnly value={caption(country, code)}/>
 			</label>
 		);
 	}
@@ -32,6 +33,7 @@ export function CountryField ({ origin }: { origin?: `lines.${number}` }) {
 	}));
 	return (
 		<CatalogPicker
+			pending={pending.has(name)}
 			invalid={invalid}
 			name={name}
 			label={origin ? "Paese di origine" : "Nazione"}
@@ -53,7 +55,7 @@ export function CountryField ({ origin }: { origin?: `lines.${number}` }) {
 export function PhoneField ({ error }: { error: string }) {
 	const { watch, setValue } = useFormContext<Values>();
 	const { catalogs } = useContext(DraftContext);
-	const missing = useContext(MissingContext);
+	const { missing, pending } = useContext(MissingContext);
 	const phoneOptions = (catalogs.phones ?? []).map(({ code, name, prefix, alias }) => ({
 		code,
 		label: code + " +" + prefix,
@@ -86,6 +88,7 @@ export function PhoneField ({ error }: { error: string }) {
 					id="recipient-phone"
 					name="phone"
 					type="tel"
+					data-pending={pending.has("phone") || undefined}
 					value={phone}
 					aria-invalid={missing.has("phone") || !!error}
 					title={error || undefined}

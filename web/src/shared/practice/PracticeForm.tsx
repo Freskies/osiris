@@ -2,7 +2,6 @@ import layout from "./Practice.module.css";
 import { createContext, useEffect, useRef, type FormEventHandler, type ReactNode } from "react";
 import { ArrowLeft, Save } from "lucide-react";
 import { useFormContext } from "react-hook-form";
-import { useNavigate } from "react-router";
 import s from "../../App.module.css";
 
 export const PracticeActions = createContext<ReactNode>(null);
@@ -11,28 +10,29 @@ export function PracticeForm ({
 	                              title,
 	                              status,
 	                              subtitle,
-	                              backTo,
+	                              back,
 	                              editable,
 	                              busy,
 	                              onSave,
+	                              saveLabel = "Salva bozza",
 	                              onChange,
 	                              actions,
 	                              alerts,
 	                              children,
-										}: {
+	                           }: {
 	title: string;
 	status: string;
 	subtitle: ReactNode;
-	backTo?: string;
+	back?: { label: string; go: () => void };
 	editable: boolean;
 	busy: boolean;
-	onSave: (returnTo?: string) => void;
+	saveLabel?: string;
+	onSave: (afterSave?: () => void) => void;
 	onChange?: FormEventHandler<HTMLFormElement>;
 	actions?: ReactNode;
 	alerts?: ReactNode;
 	children: ReactNode;
 }) {
-	const navigate = useNavigate();
 	const confirmation = useRef<HTMLDialogElement>(null);
 	const { formState: { isDirty } } = useFormContext();
 	const pending = editable && isDirty;
@@ -51,7 +51,7 @@ export function PracticeForm ({
 	const commands = pending ? (
 		<>
 			<button type="submit" className={s.primary} disabled={busy}>
-				<Save/> Salva bozza
+				<Save/> {saveLabel}
 			</button>
 			{actions}
 		</>
@@ -76,33 +76,33 @@ export function PracticeForm ({
 			}}
 		>
 			<header>
-				{backTo && <button
+				{back && <button
 					type="button"
 					className={s.outline}
-					aria-label="Torna alla lista delle pratiche"
-					title="Torna alla lista delle pratiche"
+					aria-label={back.label}
+					title={back.label}
 					disabled={busy}
-					onClick={() => pending ? confirmation.current?.showModal() : navigate(backTo)}
+					onClick={() => pending ? confirmation.current?.showModal() : back.go()}
 				>
 					<ArrowLeft aria-hidden="true"/>
 				</button>}
 				<div>
 					<h1>
-						{title} <span className={s.badge}>{status}</span>
+						{title} <span className={s.badge} data-status={status}>{status}</span>
 					</h1>
 					<div className={s.subtitle}>{subtitle}</div>
 				</div>
 			</header>
-			{backTo && <dialog ref={confirmation} className={layout.confirmation} aria-labelledby="leave-title">
+			{back && <dialog ref={confirmation} className={layout.confirmation} aria-labelledby="leave-title">
 				<h2 id="leave-title">Salvare le modifiche prima di uscire?</h2>
 				<div>
 					<button type="button" onClick={() => confirmation.current?.close()}>Resta nella pratica</button>
-					<button type="button" className={s.outline} onClick={() => navigate(backTo)}>
+					<button type="button" className={s.outline} onClick={() => back.go()}>
 						Esci senza salvare
 					</button>
 					<button type="button" className={s.primary} disabled={busy} onClick={() => {
 						confirmation.current?.close();
-						onSave(backTo);
+						onSave(back.go);
 					}}>
 						Salva ed esci
 					</button>

@@ -1,3 +1,4 @@
+import { selectDraftMaterial } from "./selectMaterial";
 import { expect, test } from "@playwright/test";
 
 test("RDS opening date, project codes and program override survive save", async ({ page }) => {
@@ -30,6 +31,7 @@ test("RDS opening date, project codes and program override survive save", async 
 			json: {
 				version: "1",
 				catalogs: {
+					materialTypes: [{ code: "001", name: "Cavi" }],
 					causes: [
 						{ code: "A", name: "ATTREZZATURA PER ATTIVITÀ PRESSO TERZI" },
 						{ code: "B", name: "C/TO CALIBRAZIONE" },
@@ -334,11 +336,18 @@ test("RDS opening date, project codes and program override survive save", async 
 	await expect(field("Programma")).toHaveValue("XQ23 · Programma Alternativo città");
 	await page.getByRole("tab", { name: "Approvazione (0)" }).click();
 	await page.getByRole("button", { name: "Aggiungi approvatore" }).click();
-	await field("Divisione 1").fill("orin");
-	await field("Divisione 1").press("Tab");
-	await expect(field("Divisione 1")).toHaveValue("Torino");
+	const approver = page.getByRole("dialog", { name: "Aggiungi approvatore" });
+	await approver.getByLabel("Ruolo").selectOption("urs");
+	await approver.getByRole("checkbox", { name: "Torino" }).check();
+	await approver.getByRole("button", { name: "Aggiungi" }).click();
 	await page.getByRole("tab", { name: "Dati principali" }).click();
 	await page.getByText("Aggiungi merce").click();
+	await save.click();
+	await expect(field("Codice materiale")).toBeFocused();
+	expect(saved).toBeUndefined();
+	await selectDraftMaterial(page, "SAP42");
+	await expect(field("Codice materiale")).not.toHaveAttribute("aria-invalid", "true");
+	await expect(field("Tipologia materiale")).not.toHaveAttribute("aria-invalid", "true");
 	await expect(field("Valore unitario").locator("..")).toContainText("USD");
 	await field("Dangerous").fill("si");
 	await field("Dangerous").press("Enter");
@@ -347,20 +356,19 @@ test("RDS opening date, project codes and program override survive save", async 
 	await expect(field("CUP")).toHaveValue("U3");
 	await expect(field("Programma")).toHaveValue("XQ23 · Programma Alternativo città");
 	await field("Commessa").fill("A");
-	page.once("dialog", async (dialog) => {
-		expect(dialog.message()).toContain("righe 1");
-		await dialog.dismiss();
-	});
+	const accounting = page.getByRole("dialog", { name: "Dati contabili diversi dalla testata" });
 	await page.keyboard.press("Control+s");
+	await expect(accounting).toContainText("Riga merce interessata · 1");
+	await accounting.getByRole("button", { name: "Annulla" }).click();
 	await expect(field("CUP")).toHaveValue("U1");
 	expect(saved).toBeUndefined();
-	page.once("dialog", (dialog) => dialog.accept());
 	await save.click();
+	await accounting.getByRole("button", { name: "Salva comunque" }).click();
 	await page.waitForURL("**/rds/test");
 	await expect(save).toBeHidden();
 	await page.reload();
 	expect(saved).toMatchObject({
-		approvers: [{ division: "torino" }],
+		approvers: [{ role: "urs", sites: ["torino"] }],
 		siteId: "roma",
 		recipientAddressId: "address:2"
 	});
@@ -414,21 +422,25 @@ test("RDS opening date, project codes and program override survive save", async 
 	await expect(field("Programma")).toHaveValue("XQ23 · Programma Alternativo città");
 	await expect(page.getByLabel(/^Descrizione (commessa|programma|CdC)$/)).toHaveCount(0);
 	await page.getByText("Merce (1)", { exact: true }).click();
-	await page.getByRole("button", { name: "Materiale 1" }).click();
+	await page.getByRole("button", { name: "SAP42" }).click();
 	await expect(field("Commessa")).toHaveValue("A · Ricambi motore Torino");
 	await expect(page.getByLabel(/^Descrizione (commessa|programma|CdC) 1$/)).toHaveCount(0);
 	await expect(field("CUP")).toHaveValue("U1");
 
-	await field("Descrizione materiale").fill("Ricambio");
-	page.once("dialog", (dialog) => dialog.accept());
+	await field("Descrizione materiale").fill("Ricambio aggiornato");
 	await back.click();
 	await page.getByRole("button", { name: "Salva ed esci" }).click();
+	await accounting.getByRole("button", { name: "Uniforma alla testata e salva" }).click();
 	await page.waitForURL("**/rds");
-	expect(saved).toMatchObject({ version: 2 });
+	expect(saved).toMatchObject({
+		version: 2,
+		lines: [{ project: "B", program: "XQ23", cig: "C3", cup: "U3", costCenter: "" }],
+	});
 	await page.goto(origin + "/rds/test");
 	await page.getByRole("tab", { name: /Merce/ }).click();
-	await page.getByRole("button", { name: "Materiale 1" }).click();
-	await expect(field("Descrizione materiale")).toHaveValue("Ricambio");
+	await page.getByRole("button", { name: "SAP42" }).click();
+	await expect(field("Descrizione materiale")).toHaveValue("Ricambio aggiornato");
+	await expect(field("CUP")).toHaveValue("U3");
 	await expect(save).toBeHidden();
 	await back.click();
 	await page.waitForURL("**/rds");

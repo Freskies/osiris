@@ -52,6 +52,11 @@
 	}
 }
 
+.editor :is(input, select, textarea)[data-pending="true"]:not([aria-invalid="true"]) {
+	border: 2px solid #d46509;
+	background: #fff4e5;
+}
+
 .editor :is(input, select, textarea)[aria-invalid="true"] {
 	border: 2px solid #bc2846;
 	background: #fff2f4;
@@ -71,6 +76,26 @@
 	position: sticky;
 	top: 88px;
 	z-index: 1;
+}
+
+.editor .error {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	padding: 4px 6px 4px 12px;
+	overflow-wrap: anywhere;
+}
+
+.error button {
+	flex: none;
+	width: 36px;
+	height: 36px;
+	color: inherit;
+}
+
+.error button:hover {
+	background: #ffdde2;
 }
 
 .editor :is(input, select, textarea) {

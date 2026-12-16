@@ -2,6 +2,7 @@
 param(
 	[Parameter(Mandatory)][string]$SourceDatabase,
 	[Parameter(Mandatory)][ValidatePattern('^[a-zA-Z0-9_]+$')][string]$TargetDatabase,
+	[switch]$TradeOnly,
 	[string]$Server = '(localdb)\MSSQLLocalDB'
 )
 $ErrorActionPreference = 'Stop'
@@ -72,6 +73,36 @@ $process = [Diagnostics.Process]::Start($start)
 $writer = $process.StandardInput
 try
 {
+	if ($TradeOnly)
+	{
+		$writer.WriteLine(@'
+BEGIN;
+SET LOCAL client_encoding='UTF8';
+CREATE TEMP TABLE raw_licenses (LIKE trade_licenses);
+CREATE TEMP TABLE raw_notes (LIKE export_notes);
+'@)
+		Copy-Catalog raw_licenses @'
+SELECT lic_prot, concat(lic_prog COLLATE DATABASE_DEFAULT, ' - ', lic_tipo COLLATE DATABASE_DEFAULT,
+	' - Scadenza ', convert(varchar(10),lic_scad,103))
+FROM dbo.LICENZE
+'@
+		Copy-Catalog raw_notes @'
+SELECT PRONOTEXPCON, CONNOTEXPCON, DOCRIFNOEXCO, NOTNOTEXPCON, NOT2NOTEXPCO
+FROM dbo.NOTEEXPOCONT
+'@
+		$writer.WriteLine(@'
+INSERT INTO trade_licenses SELECT * FROM raw_licenses ON CONFLICT (code) DO NOTHING;
+INSERT INTO export_notes SELECT * FROM raw_notes ON CONFLICT (code) DO NOTHING;
+COMMIT;
+'@)
+		$writer.Close()
+		$process.WaitForExit()
+		if ($process.ExitCode)
+		{
+			throw 'Trade Compliance import failed'
+		}
+		return
+	}
 	$writer.WriteLine(@'
 BEGIN;
 SET LOCAL client_encoding='UTF8';

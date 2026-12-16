@@ -15,7 +15,6 @@
 
 .heading,
 .heading span,
-.menu label,
 .toolbar,
 .search {
 	display: flex;
@@ -65,22 +64,12 @@
 	margin: 3px 22px 32px;
 }
 
-.menu label {
+.menuSearch {
 	margin: 0 18px 15px;
-	position: relative;
 	color: var(--muted);
 }
 
-.menu label svg {
-	position: absolute;
-	left: 12px;
-}
-
-.menu label input {
-	padding-left: 37px;
-}
-
-.menu button {
+:is(.menuScroll, .mobileMenu) button {
 	width: 100%;
 	min-height: 46px;
 	margin-bottom: 7px;
@@ -90,7 +79,7 @@
 	text-align: left;
 }
 
-.menu button svg:last-child {
+:is(.menuScroll, .mobileMenu) button svg:last-child {
 	margin-left: auto;
 	width: 14px;
 }
@@ -197,6 +186,19 @@ html:has(.dialog[open]) {
 	border: none;
 	padding: 20px 0;
 	min-width: 0;
+}
+
+.dialog .note {
+	grid-column: 1 / -1;
+}
+
+.note textarea {
+	width: 100%;
+	padding: 10px;
+	font: inherit;
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	resize: vertical;
 }
 
 .dialog input:read-only:not([type="checkbox"]) {

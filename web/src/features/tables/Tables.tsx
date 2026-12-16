@@ -1,3 +1,4 @@
+import { SearchField } from "../../shared/SearchField";
 import { CatalogPicker } from "../../shared/catalog/CatalogPicker";
 import { ListView, type Column } from "../../shared/list/ListView";
 import { useColumnFilters } from "../../shared/list/useColumnFilters";
@@ -15,6 +16,8 @@ import {
 	ChevronRight,
 	CircleCheck,
 	Download,
+	FileBadge,
+	NotebookText,
 	Globe,
 	ListChecks,
 	MapPin,
@@ -24,12 +27,12 @@ import {
 	Coins,
 	Handshake,
 	Link2,
+	Package,
 	Phone,
 	Ruler,
 	Ship,
 	ToggleLeft,
 	Plus,
-	Search,
 	ShieldCheck,
 	SquarePen,
 	Truck,
@@ -46,8 +49,10 @@ const catalogs = [
 	["pairs", "CIG e CUP", "Nuovo collegamento", Link2],
 	["projects", "Commesse", "Nuova commessa", BriefcaseBusiness],
 	["incoterms", "Incoterms", "Nuovo Incoterm", Handshake],
+	["licenses", "Licenze", "Nuova licenza", FileBadge],
 	["materials", "Materiali SAP", "", Boxes],
 	defaultCatalog,
+	["export_notes", "Note Export Controlled", "Nuova nota Export Controlled", NotebookText],
 	["countries", "Paesi", "Nuovo paese", Globe],
 	["porto", "Porto", "Nuovo porto", Ship],
 	["phones", "Prefissi telefonici", "Nuovo prefisso", Phone],
@@ -56,6 +61,7 @@ const catalogs = [
 	["addresses", "Sedi destinatari", "Nuova sede", MapPin],
 	["sites", "Siti", "", Warehouse],
 	["causes", "Tipi causali", "Nuova causale", ListChecks],
+	["packaging", "Tipi imballo", "Nuovo tipo imballo", Package],
 	["customs_codes", "Tipologie materiale", "", Tags],
 	["kinds", "Tipologie spedizione", "Nuova tipologia spedizione", Truck],
 	["units", "Unità di misura", "Nuova unità di misura", Ruler],
@@ -160,16 +166,16 @@ export function Tables () {
 					</div>
 					<div className={s.desktopMenu}>
 						<h2>Tabelle di base</h2>
-						<label>
-							<Search/>
-							<input
-								type="search"
-								aria-label="Cerca tabella"
+						<div className={s.menuSearch}>
+							<SearchField
+								icon
+								label="Cerca tabella"
+								clearLabel="Cancella ricerca tabella"
 								placeholder="Cerca tabella…"
 								value={filter}
-								onChange={(e) => setFilter(e.target.value)}
+								onChange={setFilter}
 							/>
-						</label>
+						</div>
 						<div className={s.menuScroll} role="group" aria-label="Elenco tabelle">
 							{visible.map(([key, title, , Icon]) => (
 								<button key={key} aria-pressed={catalog[0] === key} onClick={() => setParams({ tabella: key })}>
@@ -245,6 +251,11 @@ function CatalogView ({ catalog: [kind, title, createLabel], create }: {
 	}
 
 	const fields = columnsForCatalog();
+	if (kind === "export_notes") fields.push(
+		field("document", "Documento di riferimento", 210),
+		field("template", "Testo della nota", 360),
+		field("secondary", "Nota aggiuntiva", 240),
+	);
 	if (kind === "materials") fields.push(field("source_unit", "UM SAP", 115), field("status", "Stato", 105));
 	if (kind === "customs_codes") fields.push({
 		...field("obsolete", "Obsoleto", 110),
@@ -356,12 +367,12 @@ function CatalogView ({ catalog: [kind, title, createLabel], create }: {
 				</div>
 				{!intra && (
 					<div className={s.search}>
-						<input
-							type="search"
-							aria-label="Cerca nei dati"
+						<SearchField
+							label="Cerca nei dati"
+							clearLabel="Cancella ricerca nei dati"
 							placeholder="Cerca nei dati…"
 							value={q}
-							onChange={(e) => search(e.target.value)}
+							onChange={search}
 						/>
 					</div>
 				)}
@@ -430,6 +441,9 @@ function EntryDialog ({
 	const fields: Record<string, string> = kind === "pairs" ? pairFields : kind === "addresses" ? addressFields : {
 		code: "Codice",
 		name: kind === "parties" ? "Ragione sociale" : "Descrizione",
+		...(kind === "export_notes" ? {
+			document: "Documento di riferimento", template: "Testo della nota", secondary: "Nota aggiuntiva",
+		} : {}),
 		...(kind === "parties" ? partyFields : {}),
 		...(kind === "projects" ? { program: "Codice programma" } : {}),
 		...(kind === "phones" ? { prefix: "Prefisso senza +" } : {}),
@@ -505,7 +519,13 @@ function EntryDialog ({
 					{title} {direction}
 				</h2>
 				<fieldset disabled={busy}>
-					{Object.entries(fields).map(([key, label]) => (
+					{Object.entries(fields).map(([key, label]) => key === "template" || key === "secondary" ? (
+						<label className={s.note} key={key}>
+							{label}
+							<textarea name={key} rows={key === "template" ? 7 : 2}
+							          defaultValue={String(row[key] ?? "")} required={key === "template"}/>
+						</label>
+					) : (
 						<label key={key}>
 							{label}
 							<input

@@ -1,8 +1,25 @@
 import layout from "./Practice.module.css";
 import { PracticeActions } from "./PracticeForm";
-import { useContext, type ReactNode } from "react";
+import { useContext, useState, type ReactNode } from "react";
+import { X } from "lucide-react";
+import { useFormState } from "react-hook-form";
 import { Tabs, type Tab } from "../tabs/Tabs";
 import s from "../../App.module.css";
+
+function PracticeError ({ message }: { message: string }) {
+	const { submitCount } = useFormState();
+	const [dismissedAt, dismiss] = useState<number>();
+	if (dismissedAt === submitCount) return <span hidden id="draft-error">{message}</span>;
+
+	return (
+		<div role="alert" className={layout.error}>
+			<span id="draft-error">{message}</span>
+			<button type="button" aria-label="Chiudi messaggio" onClick={() => dismiss(submitCount)}>
+				<X aria-hidden="true"/>
+			</button>
+		</div>
+	);
+}
 
 export function PracticeLayout<Id extends string> ({
 	                                                   tabs,
@@ -14,7 +31,7 @@ export function PracticeLayout<Id extends string> ({
 	                                                   footerActions,
 	                                                   summary,
 	                                                   children,
-																	}: {
+	                                                }: {
 	tabs: readonly Tab<Id>[];
 	active: Id;
 	onChange: (id: Id) => void;
@@ -31,11 +48,7 @@ export function PracticeLayout<Id extends string> ({
 			<section className={s.box + " " + layout.body}>
 				<Tabs label="Sezioni pratica" items={tabs} active={active} onChange={onChange}>
 					<div className={layout.editor}>
-						{error && (
-							<p role="alert" id="draft-error">
-								{error}
-							</p>
-						)}
+						{error && <PracticeError key={error} message={error}/>}
 						{children}
 					</div>
 				</Tabs>

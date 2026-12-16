@@ -1,15 +1,15 @@
 import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import s from "./Tabs.module.css";
 
-export type Tab<Id extends string> = { id: Id; label: string; count?: number };
+export type Tab<Id extends string> = { id: Id; label: string; count?: number; separatorBefore?: boolean };
 
 export function Tabs<Id extends string> ({
-														  label,
-														  items,
-														  active,
-														  onChange,
-														  children,
-													  }: {
+	                                         label,
+	                                         items,
+	                                         active,
+	                                         onChange,
+	                                         children,
+	                                      }: {
 	label: string;
 	items: readonly Tab<Id>[];
 	active: Id;
@@ -28,9 +28,10 @@ export function Tabs<Id extends string> ({
 	return (
 		<>
 			<div role="tablist" aria-label={label} className={s.tabs}>
-				{items.map(({ id, label, count }, index) => (
+				{items.map(({ id, label, count, separatorBefore }, index) => (
 					<button
 						key={id}
+						className={separatorBefore ? s.groupStart : undefined}
 						id={prefix + id}
 						type="button"
 						role="tab"

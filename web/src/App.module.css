@@ -347,7 +347,7 @@ header {
 	padding: 18px 21px;
 }
 
-.search input {
+.search > div {
 	max-width: 400px;
 }
 
@@ -382,6 +382,31 @@ thead th {
 	height: 34px;
 	background: #ebf1ff;
 	border-radius: 9px;
+}
+
+.badge[data-status="In Firma"] {
+	background: #fff1cc;
+	color: #814900;
+}
+
+.badge[data-status="Autorizzata"] {
+	background: #dcf6e8;
+	color: #11603f;
+}
+
+.badge[data-status="Consolidata"] {
+	background: #dbeafe;
+	color: #1e40af;
+}
+
+.badge[data-status="Rifiutata"] {
+	background: #ffe4e6;
+	color: #9f1239;
+}
+
+.badge[data-status="Annullata"] {
+	background: #ede9fe;
+	color: #5b21b6;
 }
 
 .badge {

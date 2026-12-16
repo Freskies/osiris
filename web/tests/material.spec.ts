@@ -23,6 +23,8 @@ for (const [scenario, units] of Object.entries({ missing: undefined, null: null,
 					version: "1",
 					units,
 					catalogs: {
+						licenses: [{ code: "LIC1", name: "Prova" }],
+						exportNotes: [{ code: "N1", name: "Esempio", template: "Testo iniziale" }],
 						causes: [{ code: "V", name: "C/TO VENDITA" }],
 						choices: [{ code: "Sì", name: "Sì" }, { code: "No", name: "No" }],
 						materialTypes: [{ code: "001", name: "Cavi" }],
@@ -34,11 +36,38 @@ for (const [scenario, units] of Object.entries({ missing: undefined, null: null,
 		await page.route((url) => url.pathname === "/api/rds/test", (route) => route.fulfill({ json: saved }));
 		const origin = process.env.DRAFT_TEST_URL ?? process.env.SMOKE_URL ?? "http://127.0.0.1:8080";
 		await page.goto(origin + "/rds/nuova");
-		await page.getByLabel("Sito", { exact: true }).fill("oma");
+		const field = (name: string) => page.getByLabel(name, { exact: true });
+		const red = "rgb(188, 40, 70)";
+		const orange = "rgb(212, 101, 9)";
+		await expect(field("Sito")).toHaveCSS("border-top-color", red);
+		await expect(field("Causale")).toHaveCSS("border-top-color", red);
+		await expect(field("Telefono")).toHaveCSS("border-top-color", orange);
+		await expect(field("Ragione sociale")).toHaveCSS("border-top-color", orange);
+		await expect(field("Email")).not.toHaveAttribute("data-pending", "true");
+		await field("Sito").fill("oma");
 		await page.getByLabel("Sito", { exact: true }).press("Enter");
 		await page.getByLabel("Causale", { exact: true }).fill("vendita");
 		await page.getByLabel("Causale", { exact: true }).press("Enter");
+		await expect(field("Sito")).not.toHaveAttribute("aria-invalid", "true");
+		await expect(field("Causale")).not.toHaveAttribute("aria-invalid", "true");
+		if (units?.length) {
+			await field("Telefono").fill("123");
+			await expect(field("Telefono")).toHaveCSS("border-top-color", red);
+			await page.keyboard.press("Control+s");
+			await expect(page.getByRole("alert").filter({ hasText: "Verifica il paese" })).toBeVisible();
+			expect(saved).toBeUndefined();
+			await field("Telefono").fill("");
+			await expect(field("Telefono")).toHaveCSS("border-top-color", orange);
+			await field("Email broker").fill("errore");
+			await page.getByRole("button", { name: "Salva bozza" }).click();
+			await expect(field("Email broker")).toBeFocused();
+			expect(saved).toBeUndefined();
+			await field("Email broker").fill("broker@example.org");
+		}
 		await page.getByText("Aggiungi merce").click();
+		await expect(field("Codice materiale")).toHaveCSS("border-top-color", red);
+		await expect(field("Tipologia materiale")).toHaveCSS("border-top-color", red);
+		await expect(field("Batch")).toHaveCSS("border-top-color", orange);
 		expect(errors).toEqual([]);
 		const unit = page.getByLabel("UM", { exact: true });
 		await expect(unit).toHaveValue("NR");
@@ -56,7 +85,10 @@ for (const [scenario, units] of Object.entries({ missing: undefined, null: null,
 		await expect(detail.getByText("€", { exact: true })).toHaveCount(2);
 		await expect(detail.getByLabel("Valore totale")).not.toBeEditable();
 		await expect(detail.getByLabel("Valore totale")).toHaveValue("—");
+		await quantity.fill("3x");
+		await expect(quantity).toHaveCSS("border-top-color", red);
 		await quantity.fill("3,25");
+		await expect(quantity).not.toHaveAttribute("aria-invalid", "true");
 		await weight.click();
 		await page.keyboard.type("2,5");
 		await expect(weight).toHaveValue("2,5");
@@ -80,9 +112,9 @@ for (const [scenario, units] of Object.entries({ missing: undefined, null: null,
 		await expect(description).toHaveValue("Ricambio");
 		await expect(unit).toHaveValue("kg");
 		await description.fill("Ricambio modificato");
-		for (const hint of ["Codice export", "Codice CAPEX", "Temperatura", "Livello di sicurezza", "Peso netto pericoloso (kg)", "Note raggi X", "Note sponda idraulica"]) {
+		for (const hint of ["Codice export", "Codice CAPEX", "Temperatura", "Livello di sicurezza", "Peso netto pericoloso", "Note raggi X", "Note sponda idraulica"]) {
 			const joined = await page.getByPlaceholder(hint, { exact: true }).evaluate((input) => {
-				const row = input.parentElement!;
+				const row = input.closest('[role="group"]')!;
 				return row.clientWidth === row.parentElement!.clientWidth &&
 					row.firstElementChild!.getBoundingClientRect().right === input.getBoundingClientRect().left;
 			});
@@ -100,16 +132,18 @@ for (const [scenario, units] of Object.entries({ missing: undefined, null: null,
 			await expect(check.locator("..")).toHaveCSS("background-color", "rgb(255, 255, 255)");
 			await expect(detail).toBeDisabled();
 			await check.check();
+			await expect(detail).toHaveCSS("border-top-color", orange);
 			await detail.fill(value);
 			await check.uncheck();
 			await expect(detail).toBeDisabled();
 			await check.check();
+			await expect(detail).toHaveCSS("border-top-color", orange);
 			await expect(detail).toBeEnabled();
 			await expect(detail).toHaveValue("");
 			await detail.fill(value);
 		}
 		for (const [label, hint, value] of [
-			["Dangerous", "Peso netto pericoloso (kg)", "2"],
+			["Dangerous", "Peso netto pericoloso", "2"],
 			["Sottoponibile a raggi X", "Note raggi X", "Prova"],
 		]) {
 			const choice = page.getByRole("combobox", { name: label, exact: true });
@@ -118,6 +152,7 @@ for (const [scenario, units] of Object.entries({ missing: undefined, null: null,
 			await choice.fill("si");
 			await choice.press("Enter");
 			await detail.fill(value);
+			if (label === "Dangerous") await expect(detail.locator("..")).toHaveText("kg");
 			await choice.fill("no");
 			await choice.press("Enter");
 			await expect(detail).toBeDisabled();
@@ -129,16 +164,43 @@ for (const [scenario, units] of Object.entries({ missing: undefined, null: null,
 		const originCountry = page.getByLabel("Paese di origine", { exact: true });
 		await originCountry.fill("ita");
 		await originCountry.press("Enter");
+		const trade = page.getByRole("tab", { name: "Trade Compliance" });
+		const controlled = page.getByRole("checkbox", { name: "Export Controlled", exact: true });
+		const article = page.getByRole("checkbox", { name: "Ex Art. 28" });
+		const law = page.getByRole("checkbox", { name: "Legge 185/90" });
+		const text = page.getByLabel("Testo della nota");
+		if (units?.length) {
+			await article.check();
+			await trade.click();
+			await expect(controlled).toBeChecked();
+			await expect(controlled).toBeDisabled();
+			await expect(article).toBeChecked();
+			await expect(law).not.toBeChecked();
+			for (const [label, code] of [["Licenza", "LIC1"], ["Note Controlled", "N1"]]) {
+				const picker = page.getByRole("combobox", { name: label, exact: true });
+				await picker.fill(code);
+				await picker.press("Enter");
+			}
+			await page.getByLabel("PECP/CECC").fill("A; B");
+			await expect(text).toHaveValue("Testo iniziale");
+			await text.fill("Testo personalizzato");
+		}
 		await page.keyboard.press("Control+s");
 		await page.waitForURL("**/rds/test");
 		await page.reload();
+		if (units?.length) {
+			await trade.click();
+			expect(saved).toMatchObject({ license: "LIC1", exportNote: "N1", pecpCecc: "A; B" });
+			await expect(text).toHaveValue("Testo personalizzato");
+			await expect(article).toBeChecked();
+		}
 		await page.getByText("Merce (1)", { exact: true }).click();
 		await page.getByRole("button", { name: "SAP42" }).click();
 		expect(saved).toMatchObject({
 			lines: [{ code: "SAP42", unit: "kg", capex: "CP42", materialType: "001", origin: "Italia", originCode: "IT" }],
 		});
 		await expect(page.getByPlaceholder("Note raggi X")).toBeDisabled();
-		await expect(page.getByPlaceholder("Peso netto pericoloso (kg)")).toHaveValue("");
+		await expect(page.getByPlaceholder("Peso netto pericoloso")).toHaveValue("");
 		await expect(price).toHaveValue("4,20");
 		await expect(weight).toHaveValue("2,5");
 		await expect(page.getByPlaceholder("Codice export")).toHaveValue("EX42");
@@ -149,6 +211,32 @@ for (const [scenario, units] of Object.entries({ missing: undefined, null: null,
 		await expect(page.getByPlaceholder("Temperatura")).toHaveValue("4 °C");
 		await expect(quantity).toHaveValue("3,25");
 		await expect(unit).toHaveValue("kg");
+
+		if (units?.length) {
+			await article.uncheck();
+			await law.check();
+			await trade.click();
+			await expect(article).not.toBeChecked();
+			await expect(law).toBeChecked();
+			await expect(text).toHaveValue("Testo personalizzato");
+			await page.getByRole("tab", { name: "Colli / Imballi (0)" }).click();
+			await page.getByRole("button", { name: "Aggiungi collo" }).click();
+			const length = page.getByLabel("Lunghezza 1", { exact: true });
+			await length.fill("120");
+			await expect(length.locator("..")).toHaveText("cm");
+			await page.getByRole("button", { name: "Gestisci merce" }).click();
+			const dialog = page.getByRole("dialog", { name: "Merce nel collo" });
+			await dialog.getByLabel("Inserisci SAP42").check();
+			await expect(dialog).toContainText("Peso del contenuto 8,125 kg");
+			await dialog.getByRole("button", { name: "Conferma" }).click();
+			await page.getByRole("button", { name: "Torna alla lista", exact: true }).click();
+			await page.getByRole("button", { name: "Merce di Collo 1" }).click();
+			const preview = page.getByRole("dialog", { name: "Merce di Collo 1 · 8,125 kg" });
+			await expect(preview.getByRole("columnheader")).toHaveText([
+				"Materiale", "Descrizione", "Quantità", "Peso unitario", "Peso netto",
+			]);
+			await expect(preview.getByRole("cell")).toHaveText(["Ricambio modificato", "3,25 kg", "2,5 kg", "8,125 kg"]);
+		}
 		expect(errors).toEqual([]);
 	});
 }

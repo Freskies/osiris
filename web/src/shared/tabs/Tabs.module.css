@@ -16,6 +16,20 @@
 	border-bottom: 3px solid transparent;
 }
 
+.groupStart {
+	position: relative;
+	margin-inline-start: 12px;
+}
+
+.groupStart::before {
+	content: "";
+	position: absolute;
+	inset-inline-start: -8px;
+	top: 25%;
+	height: 50%;
+	border-inline-start: 1px solid var(--line);
+}
+
 .tabs button:hover {
 	background: #f3f6fc;
 }

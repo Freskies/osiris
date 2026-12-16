@@ -1,14 +1,18 @@
 param(
 	[Parameter(Mandatory)]
-	[ValidateSet('database', 'stop-database', 'api', 'frontend', 'go-tests', 'build', 'preview', 'smoke')]
-	[string]$Task,
-	[switch]$WaitForApi
+	[ValidateSet('start', 'stop', 'restart', 'database', 'stop-database', 'api', 'frontend',
+		'go-tests', 'build', 'preview', 'smoke')]
+	[string]$Task
 )
 
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path -Parent $PSScriptRoot)
 
 $localAPI = '127.0.0.1:8081'
+$root = $PWD.Path
+$runtime = Join-Path $root 'tmp\local-testing'
+$binary = Join-Path $runtime 'osiris.exe'
+$vite = Join-Path $root 'web\node_modules\vite\bin\vite.js'
 if ($Task -eq 'api' -and -not $env:API_ADDR) {
 	$env:API_ADDR = $localAPI
 }
@@ -99,8 +103,8 @@ function Initialize-Database {
 	}
 }
 
-if ($Task -in 'frontend', 'build', 'preview', 'smoke') {
-	Set-Location web
+function Initialize-Web {
+	Set-Location (Join-Path $root 'web')
 	if (-not (Test-Path -LiteralPath 'node_modules/.bin/vite.cmd') -or
 		-not (Test-Path -LiteralPath 'node_modules/react-hook-form') -or
 		-not (Test-Path -LiteralPath 'node_modules/big.js')) {
@@ -108,42 +112,125 @@ if ($Task -in 'frontend', 'build', 'preview', 'smoke') {
 	}
 }
 
+function Initialize-Api {
+	New-Item -ItemType Directory -Force -Path $runtime | Out-Null
+	Set-Location (Join-Path $root 'api')
+	Invoke-Checked (Find-Go) @('build', '-o', $binary, './cmd/osiris')
+	Set-Location $root
+	Initialize-Database
+	Set-Location api
+	if (-not $env:OSIRIS_ADMIN_PASSWORD) { $env:OSIRIS_ADMIN_PASSWORD = 'admin' }
+	Invoke-Checked $binary @('seed-admin')
+	Remove-Item Env:OSIRIS_ADMIN_PASSWORD
+	Get-Content -Raw ../db/dev-rds.sql | docker compose exec -T postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+	if ($LASTEXITCODE -ne 0) { throw 'Could not load the development RDS sites.' }
+	$env:SESSION_SECURE = 'false'
+}
+
+function Stop-LocalApps {
+	# Match this checkout's entry points, never terminate a process by port alone.
+	$entry = [regex]::Escape($vite)
+	$pattern = '^(?:"[^"]+"|\S+)\s+"?' + $entry + '"?(?:\s|$)'
+	$nodes = Get-CimInstance Win32_Process -Filter "Name='node.exe'"
+	foreach ($node in $nodes) {
+		if ($node.CommandLine -match $pattern) {
+			$process = Get-Process -Id $node.ProcessId -ErrorAction SilentlyContinue
+			if ($process -and [Math]::Abs(($process.StartTime - $node.CreationDate).Ticks) -lt 10) {
+				Stop-Process -InputObject $process
+				$process.WaitForExit()
+			}
+		}
+	}
+	foreach ($process in Get-Process -Name osiris -ErrorAction SilentlyContinue) {
+		if ($process.Path -eq $binary) {
+			Stop-Process -InputObject $process
+			$process.WaitForExit()
+		}
+	}
+}
+
+function Wait-LocalService {
+	param($Process, [int]$Port, [string]$Url)
+
+	$timer = [Diagnostics.Stopwatch]::StartNew()
+	while ($timer.Elapsed.TotalSeconds -lt 90) {
+		if ($Process.HasExited) { throw "Process exited on port $Port. Check logs in $runtime." }
+		$listeners = Get-NetTCPConnection -State Listen | Where-Object LocalPort -eq $Port
+		if ($listeners) {
+			if ($listeners | Where-Object OwningProcess -ne $Process.Id) {
+				throw "Another process owns port $Port."
+			}
+			try {
+				$response = Invoke-RestMethod -Uri "$Url/api/ready" -TimeoutSec 2
+				if ($response.status -eq 'ok' -and -not $Process.HasExited) { return }
+			} catch {
+				# The listener may be up before the application is ready.
+			}
+		}
+		Start-Sleep -Milliseconds 500
+	}
+	throw "Timed out waiting for $Url. Check logs in $runtime."
+}
+
+function Start-LocalApps {
+	foreach ($listener in Get-NetTCPConnection -State Listen) {
+		if ($listener.LocalPort -in 8081, 5173) {
+			throw "Port $($listener.LocalPort) in use by PID $($listener.OwningProcess). Try Osiris - Restart or check that process."
+		}
+	}
+	$env:API_ADDR = $localAPI
+	$env:API_PROXY_TARGET = "http://$localAPI"
+	Initialize-Api
+	$api = Start-Process $binary -WindowStyle Hidden -PassThru -WorkingDirectory $PWD.Path `
+		-RedirectStandardOutput "$runtime\api.log" -RedirectStandardError "$runtime\api.err.log"
+	$frontend = $null
+	try {
+		Wait-LocalService $api 8081 $env:API_PROXY_TARGET
+		Initialize-Web
+		$frontend = Start-Process node.exe -ArgumentList "`"$vite`" --port 5173 --strictPort" `
+			-WindowStyle Hidden -PassThru -WorkingDirectory $PWD.Path `
+			-RedirectStandardOutput "$runtime\vite.log" -RedirectStandardError "$runtime\vite.err.log"
+		Wait-LocalService $frontend 5173 'http://localhost:5173'
+		if ($api.HasExited) { throw "API exited. Check logs in $runtime." }
+		Write-Host "Osiris ready at http://localhost:5173 (API PID $($api.Id), Vite PID $($frontend.Id))"
+	} catch {
+		foreach ($process in $frontend, $api) {
+			if ($process -and -not $process.HasExited) { Stop-Process -InputObject $process }
+		}
+		throw
+	}
+}
+
+if ($Task -in 'start', 'stop', 'restart') {
+	$mutex = New-Object System.Threading.Mutex($false, 'Local\OsirisLocalTesting')
+	try {
+		if (-not $mutex.WaitOne(0)) { throw 'Another Osiris launcher is busy. Wait for it to finish.' }
+		try {
+			if ($Task -ne 'start') { Stop-LocalApps }
+			if ($Task -eq 'stop') {
+				Invoke-Checked docker @('compose', 'stop', 'postgres')
+			} else {
+				Start-LocalApps
+			}
+		} finally {
+			$mutex.ReleaseMutex()
+		}
+	} finally {
+		$mutex.Dispose()
+	}
+	return
+}
+
+if ($Task -in 'frontend', 'build', 'preview', 'smoke') { Initialize-Web }
+
 switch ($Task) {
 	'database' { Start-Database }
 	'stop-database' { Invoke-Checked docker @('compose', 'stop', 'postgres') }
 	'api' {
-		Initialize-Database
-		$go = Find-Go
-		Set-Location api
-		if (-not $env:OSIRIS_ADMIN_PASSWORD) { $env:OSIRIS_ADMIN_PASSWORD = 'admin' }
-		Invoke-Checked $go @('run', './cmd/osiris', 'seed-admin')
-		Remove-Item Env:OSIRIS_ADMIN_PASSWORD
-		Get-Content -Raw ../db/dev-rds.sql | docker compose exec -T postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
-		if ($LASTEXITCODE -ne 0) { throw 'Could not load the development RDS sites.' }
-		$env:SESSION_SECURE = 'false'
-		Invoke-Checked $go @('run', './cmd/osiris')
+		Initialize-Api
+		Invoke-Checked $binary @()
 	}
-	'frontend' {
-		if ($WaitForApi) {
-			$ready = "$($env:API_PROXY_TARGET.TrimEnd('/'))/api/ready"
-			Write-Host "Waiting for Osiris API at $ready"
-			$timer = [Diagnostics.Stopwatch]::StartNew()
-			while ($true) {
-				try {
-					$response = Invoke-RestMethod -Uri $ready -TimeoutSec 2
-					if ($response.status -eq 'ok') { break }
-					$reason = 'Unexpected readiness response'
-				} catch {
-					$reason = $_.Exception.Message
-				}
-				if ($timer.Elapsed.TotalSeconds -ge 90) {
-					throw "API unavailable at $ready ($reason). Check the Osiris - API console."
-				}
-				Start-Sleep -Milliseconds 500
-			}
-		}
-		Invoke-Checked npm.cmd @('run', 'dev')
-	}
+	'frontend' { Invoke-Checked node.exe @($vite, '--port', '5173', '--strictPort') }
 	'go-tests' {
 		Initialize-Database -TestDatabase
 		Set-Location api
@@ -152,7 +239,7 @@ switch ($Task) {
 	'build' { Invoke-Checked npm.cmd @('run', 'build') }
 	'preview' {
 		Invoke-Checked npm.cmd @('run', 'build')
-		Invoke-Checked npm.cmd @('run', 'preview', '--', '--port', '4173', '--strictPort')
+		Invoke-Checked node.exe @($vite, 'preview', '--port', '4173', '--strictPort')
 	}
 	'smoke' {
 		if (-not $env:SMOKE_URL) { $env:SMOKE_URL = 'http://localhost:4173' }

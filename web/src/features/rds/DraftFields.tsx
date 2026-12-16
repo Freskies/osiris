@@ -1,4 +1,5 @@
 import { numberOf } from "../../shared/decimal";
+import { PackagingIcon } from "./PackagingIcon";
 import { createContext, useContext } from "react";
 import Big from "big.js";
 import { useFormContext, type FieldPath } from "react-hook-form";
@@ -12,7 +13,7 @@ import { CountryField, PhoneField } from "./RecipientFields";
 import { CatalogPicker, type Entry } from "../../shared/catalog/CatalogPicker";
 import s from "./Shipment.module.css";
 
-type Groups = Record<string, Record<string, readonly [string, string]>>;
+type Groups = Record<string, Record<string, readonly [string, string, string?]>>;
 type Fields<T extends Groups> = {
 	[Section in keyof T]: { [K in keyof T[Section]]: T[Section][K][1] extends "check" ? boolean : string };
 }[keyof T];
@@ -25,9 +26,17 @@ type AuditData = {
 	updatedBy?: string;
 };
 type Line = Merge<Fields<typeof lineFields>> & Fields<typeof commonFields> & AuditData & { id: string };
-type Box = Merge<Fields<typeof boxFields>> & AuditData & { id: string; contents: Record<string, string> };
+type Box = Merge<Fields<typeof boxFields>> & AuditData & {
+	id: string;
+	parentId?: string;
+	contents: Record<string, string>;
+};
 export type Values = Merge<Fields<typeof headerFields>> &
 	Fields<typeof commonFields> & {
+	license: string;
+	pecpCecc: string;
+	exportNote: string;
+	exportText: string;
 	phoneCountry: CountryCode;
 	incotermsName: string;
 	incotermsPlace: string;
@@ -47,6 +56,7 @@ export type Values = Merge<Fields<typeof headerFields>> &
 };
 export type Approver = Fields<typeof approverFields> & { sequence?: string; separator?: boolean; sites?: string[] };
 export type RecordData = Values & Row & AuditData & {
+	consolidatedAt?: string | null;
 	decisions?: Record<number, { signer: string; reason?: string }>;
 };
 
@@ -77,6 +87,10 @@ export function defaults<T extends Groups> (groups: T) {
 // Keep retired fields on existing drafts when submitting the full body.
 export const emptyHeader = {
 	...defaults({ ...headerFields, ...commonFields }),
+	license: "",
+	pecpCecc: "",
+	exportNote: "",
+	exportText: "",
 	phoneCountry: "IT" as CountryCode,
 	incotermsName: "",
 	incotermsPlace: "",
@@ -108,11 +122,11 @@ export const DraftContext = createContext<{
 }>({ catalogs: {}, units: [] });
 
 // Match server paths by stable ID, including after a row is removed.
-export function missingFields (data: Values, required?: Record<string, string>) {
+export function missingFields (data: Values, paths: string[]) {
 	const missing = new Set<string>();
-	if (!required) return missing;
+	if (!paths.length) return missing;
 	const indexes = new Map(data.lines.map((line, index) => [line.id, index]));
-	for (const path of Object.keys(required)) {
+	for (const path of paths) {
 		const [section, id, key] = path.split(".");
 		if (section !== "lines") {
 			const field = section === "country" ? "countryCode" : section as keyof Values;
@@ -123,7 +137,7 @@ export function missingFields (data: Values, required?: Record<string, string>) 
 		if (index === undefined) continue;
 		const line = data.lines[index];
 		if ((key === "project" || key === "costCenter") && (line.project.trim() || line.costCenter.trim())) continue;
-		const parent = Object.keys(pairedFields).find((field) => pairedFields[field] === key);
+		const parent = detailParents.get(key);
 		if (parent) {
 			const enabled = line[parent as keyof typeof line];
 			if (!enabled || enabled === "No") continue;
@@ -137,10 +151,79 @@ export function missingFields (data: Values, required?: Record<string, string>) 
 	return missing;
 }
 
-export const MissingContext = createContext(new Set<string>());
+// Keep the draft and signature stages aligned with draftBody.requiredFields.
+const signatureHeader = [
+	"openingDate", "kind", "location", "packingDate", "recipient", "address", "country", "phone",
+	"purchaseOrder", "salesContract", "rda", "incoterms", "porto", "currency", "owner", "ownerAttention",
+] satisfies (keyof Values)[];
+const signatureLine = [
+	"description", "partNumber", "serialNumber", "lot", "origin", "quantity", "unit", "unitWeight", "unitValue",
+	"program", "project", "costCenter", "dangerous", "xray", "exportCode", "classification", "temperature",
+	"liftNotes", "capex", "dangerousWeight", "xrayNotes",
+] satisfies (keyof Line)[];
+
+export function draftRequirements (data: Values) {
+	const fields: Record<string, string> = {};
+	if (!data.siteId?.trim()) fields.siteId = "Seleziona il sito della spedizione.";
+	if (!data.reason.trim()) fields.reason = "Seleziona la causale della spedizione.";
+	for (const { id, code, materialType } of data.lines) {
+		const prefix = "lines." + id + ".";
+		if (!code?.trim()) fields[prefix + "code"] = "Seleziona il codice materiale.";
+		if (!materialType?.trim()) fields[prefix + "materialType"] = "Seleziona la tipologia materiale.";
+	}
+	return fields;
+}
+
+export function measurementErrors ({ lines, boxes }: Values, packing: boolean) {
+	const errors: Issue[] = [];
+	if (!packing) {
+		for (const [i, line] of lines.entries()) {
+			for (const key of ["quantity", "unitWeight", "unitValue", "dangerousWeight"] as const) {
+				const value = line[key];
+				if (!value) continue;
+				const number = numberOf(value);
+				const name = "lines." + i + "." + key;
+				if (!number) errors.push({ name, message: "Merce " + (i + 1) + " · Inserisci un numero, ad esempio 2,5." });
+				else if (key === "unitWeight" && number.lt(0)) {
+					errors.push({ name, message: "Merce " + (i + 1) + " · Il peso unitario non può essere negativo." });
+				}
+			}
+		}
+	}
+	const parents = new Set(boxes.map((box) => box.parentId));
+	for (const [i, box] of boxes.entries()) {
+		for (const key of ["length", "width", "height"] as const) {
+			if (!box[key] && !box.parentId && !parents.has(box.id)) continue;
+			if (!numberOf(box[key])?.gt(0)) errors.push({
+				name: "boxes." + i + "." + key,
+				message: boxTitle(box, i) + " · " + boxFields["Dimensioni e pesi"][key][0] + " mancante o non positiva.",
+			});
+		}
+	}
+	return errors;
+}
+
+export function fieldStates (data: Values, editable: boolean, reported: Set<string>) {
+	const missing = new Set(reported);
+	const pending = new Set<string>();
+	if (editable) {
+		const signature: string[] = [...signatureHeader];
+		for (const { id } of data.lines) {
+			const prefix = "lines." + id + ".";
+			for (const key of signatureLine) signature.push(prefix + key);
+		}
+		for (const name of missingFields(data, Object.keys(draftRequirements(data)))) missing.add(name);
+		for (const name of missingFields(data, signature)) {
+			if (!missing.has(name)) pending.add(name);
+		}
+	}
+	return { missing, pending };
+}
+
+export const MissingContext = createContext({ missing: new Set<string>(), pending: new Set<string>() });
 
 export function quantityLabel (value: string, unit: string) {
-	return !value ? "—" : !unit || unit === "NR" ? value : value + " " + unit;
+	return !value || value === "—" ? "—" : !unit || unit === "NR" ? value : value + " " + unit;
 }
 
 export function serverIssue (data: Values, fields?: Record<string, string>): Issue | undefined {
@@ -184,7 +267,8 @@ export function values (row: RecordData): Values {
 		...phoneFields(header.phone, header.countryCode),
 		siteId: row.siteId,
 		lines: row.lines.map((line) => ({ ...emptyLine, ...line })),
-		boxes: row.boxes ?? [],
+		// Drafts saved before nested containers are root-level boxes.
+		boxes: (row.boxes ?? []).map((box) => ({ ...box, parentId: box.parentId ?? "", contents: box.contents ?? {} })),
 		approvers: (row.approvers ?? []).flatMap((person, i, rows) =>
 			i && person.sequence !== rows[i - 1].sequence ? [separator, person] : [person],
 		),
@@ -192,8 +276,7 @@ export function values (row: RecordData): Values {
 }
 
 export function Audit ({ data }: { data?: AuditData }) {
-	if (!data?.createdAt)
-		return <p className={s.audit}>Il sistema registra data e autore al primo salvataggio.</p>;
+	if (!data?.createdAt) return null;
 	const format = (date?: string) => (date ? new Date(date).toLocaleString("it-IT") : "—");
 	return (
 		<section className={s.audit}>
@@ -220,8 +303,18 @@ export function Audit ({ data }: { data?: AuditData }) {
 	);
 }
 
+function Measure ({ unit, children }: { unit?: string; children: React.ReactNode }) {
+	if (!unit) return children;
+	return (
+		<span className={s.measure}>
+			{children}
+			<span aria-hidden="true">{unit}</span>
+		</span>
+	);
+}
+
 function MaterialDetail ({ path }: { path: `lines.${number}` }) {
-	const missing = useContext(MissingContext);
+	const { missing, pending } = useContext(MissingContext);
 	const { units, issue } = useContext(DraftContext);
 	const { watch, register, setValue } = useFormContext<Values>();
 	const { quantity, unit, unitWeight, unitValue } = watch(path);
@@ -238,6 +331,7 @@ function MaterialDetail ({ path }: { path: `lines.${number}` }) {
 				{...register(name)}
 				inputMode="decimal"
 				aria-label={fields[key][0]}
+				data-pending={pending.has(name) || undefined}
 				aria-invalid={missing.has(name) || error?.name === name || undefined}
 				aria-describedby={error?.name === name ? "field-error" : undefined}
 			/>
@@ -248,10 +342,7 @@ function MaterialDetail ({ path }: { path: `lines.${number}` }) {
 		return (
 			<label>
 				{label}
-				<span className={s.measure}>
-					{input}
-					<span aria-hidden="true">{suffix}</span>
-				</span>
+				<Measure unit={suffix}>{input}</Measure>
 			</label>
 		);
 	}
@@ -270,6 +361,7 @@ function MaterialDetail ({ path }: { path: `lines.${number}` }) {
 					clearable={false}
 					entries={units.map(({ code, label }) => ({ code, label: code, description: label }))}
 					value={unit}
+					pending={pending.has(unitName)}
 					invalid={missing.has(unitName) || error?.name === unitName}
 					onSelect={(code) => setValue(unitName, code, { shouldDirty: true })}
 				/>
@@ -296,30 +388,40 @@ const pairedFields: Record<string, string> = {
 	shock: "shockNotes",
 };
 
+const detailParents = new Map(Object.entries(pairedFields).map(([field, detail]) => [detail, field]));
+
 export function GroupsForm ({
 	                            groups,
 	                            prefix = "",
 	                            sites = [],
 	                            index,
-									 }: {
+	                         }: {
 	groups: Groups;
 	prefix?: string;
 	sites?: Site[];
 	index?: number;
 }) {
-	const missing = useContext(MissingContext);
-	const { catalogs, issue } = useContext(DraftContext);
+	const { missing, pending } = useContext(MissingContext);
+	const { catalogs, issue: savedIssue } = useContext(DraftContext);
 	const { register, watch, setValue } = useFormContext<Values>();
 	const options: Record<string, Entry[]> = {
 		incoterms: (catalogs.incoterms ?? []).map(({ code, name }) => ({ code, description: name })),
 		currency: (catalogs.currencies ?? []).map(({ code, name }) => ({ code, description: name })),
 		porto: (catalogs.porto ?? []).map(({ code, name }) => ({ code, label: name })),
+		packaging: (catalogs.packaging ?? []).map(({ code, name }) => ({
+			code, label: name, icon: <PackagingIcon code={code}/>,
+		})),
 		kind: (catalogs.kinds ?? []).map(({ code, name }) => ({ code, label: name })),
 		choice: (catalogs.choices ?? []).map(({ code, name }) => ({ code, label: name })),
 		materialType: (catalogs.materialTypes ?? []).map(({ code, name }) => ({ code, description: name })),
 		site: sites.map((site) => ({ code: site.id, label: site.name, keywords: site.code })),
 	};
-	const errors = groups.Destinatario ? contactErrors(watch()) : undefined;
+	const errors = groups.Destinatario || groups["Custom Broker"] ? contactErrors(watch()) : undefined;
+	const boxes = watch("boxes");
+	const weights = index === undefined ? undefined : boxWeights(watch("lines"), boxes)[index];
+	const issue = (index !== undefined && weights ? weightIssue(boxes[index], weights.net, index) : undefined) ?? savedIssue;
+	const siteId = watch("siteId");
+	const canPack = sites.some((site) => site.id === siteId && site.canPack);
 	return (
 		<>
 			{Object.entries(groups).map(([title, group]) => (
@@ -328,7 +430,7 @@ export function GroupsForm ({
 					<div className={s.grid}>
 						{group === lineFields.Dettaglio ? (
 							<MaterialDetail path={prefix.slice(0, -1) as `lines.${number}`}/>
-						) : Object.entries(group).map(([key, [label, type]]) => {
+						) : Object.entries(group).map(([key, [label, type, unit]]) => {
 							const name = (prefix + key) as FieldPath<Values>;
 							if (Object.values(pairedFields).includes(key) || key === "originCode") return null;
 							if (key === "origin") {
@@ -355,7 +457,7 @@ export function GroupsForm ({
 							const detail = pairedFields[key];
 							if (detail) {
 								const detailName = (prefix + detail) as FieldPath<Values>;
-								const [hint, kind] = group[detail];
+								const [hint, kind, detailUnit] = group[detail];
 								const invalid = issue?.name === detailName;
 								const value = watch(name);
 								const clearDetail = () => setValue(detailName, "", { shouldDirty: true });
@@ -378,6 +480,7 @@ export function GroupsForm ({
 												name={name}
 												label={label}
 												invalid={missing.has(name) || issue?.name === name}
+												pending={pending.has(name)}
 												placeholder="Seleziona"
 												entries={options.choice}
 												value={String(value || "")}
@@ -387,16 +490,19 @@ export function GroupsForm ({
 												}}
 											/>
 										)}
-										<input
-											type="text"
-											{...register(detailName)}
-											disabled={type === "check" ? !value : value === "No"}
-											aria-label={hint}
-											placeholder={hint}
-											inputMode={kind === "decimal" ? "decimal" : undefined}
-											aria-invalid={missing.has(detailName) || invalid || undefined}
-											aria-describedby={invalid ? "field-error" : undefined}
-										/>
+										<Measure unit={detailUnit}>
+											<input
+												type="text"
+												{...register(detailName)}
+												disabled={type === "check" ? !value : value === "No"}
+												aria-label={hint}
+												data-pending={pending.has(detailName) || undefined}
+												placeholder={hint}
+												inputMode={kind === "decimal" ? "decimal" : undefined}
+												aria-invalid={missing.has(detailName) || invalid || undefined}
+												aria-describedby={invalid ? "field-error" : undefined}
+											/>
+										</Measure>
 										{invalid && <span className={s.fieldError} id="field-error">{issue.message}</span>}
 									</div>
 								);
@@ -408,9 +514,9 @@ export function GroupsForm ({
 							if (key === "countryCode") return null;
 							if (key === "country") return <CountryField key={key}/>;
 							if (key === "phone") return <PhoneField key={key} error={errors?.phone || ""}/>;
-							const error = key === "contact" || key === "email" ? errors?.[key] : undefined;
+							const error = errors?.[key as keyof ReturnType<typeof contactErrors>];
 							const invalid = issue?.name === name;
-							const caption = index === undefined ? label : label + " " + (index + 1);
+							const caption = index === undefined || type === "packaging" ? label : label + " " + (index + 1);
 							if (options[type]) {
 								const description = type === "currency" ? "currencyName" : type === "incoterms" ? "incotermsName" : undefined;
 								return (
@@ -418,6 +524,7 @@ export function GroupsForm ({
 										key={name}
 										name={name}
 										label={caption}
+										pending={pending.has(name)}
 										placeholder={"Cerca " + label}
 										entries={options[type]}
 										value={String(watch(name) || (type === "currency" ? watch("currencyName") : ""))}
@@ -434,9 +541,35 @@ export function GroupsForm ({
 									/>
 								);
 							}
+							if (weights && index !== undefined && (key === "net" || key === "gross" || key === "tare")) {
+								return (
+									<label key={name}>
+										{label}
+										<Measure unit={unit}>
+											<input
+												name={name}
+												aria-label={caption}
+												inputMode="decimal"
+												readOnly={key === "net"}
+												value={weights[key]}
+												aria-invalid={missing.has(name) || invalid || undefined}
+												aria-describedby={invalid ? "field-error" : undefined}
+												onChange={(event) => {
+													if (key === "net") return;
+													const other = key === "tare" ? "gross" : "tare";
+													setValue(`boxes.${index}.${other}`, "", { shouldDirty: true });
+													setValue(`boxes.${index}.${key}`, event.target.value, { shouldDirty: true });
+												}}
+											/>
+										</Measure>
+										{invalid && <span className={s.fieldError} id="field-error">{issue.message}</span>}
+									</label>
+								);
+							}
 							const input = {
 								...register(name),
 								title: error || undefined,
+								"data-pending": pending.has(name) || undefined,
 								"aria-invalid": missing.has(name) || invalid || !!error || undefined,
 								"aria-describedby": invalid ? "field-error" : undefined,
 							};
@@ -456,13 +589,15 @@ export function GroupsForm ({
 									{type === "area" ? (
 										<textarea rows={2} {...input} />
 									) : (
-										<input
-											{...input}
-											aria-label={caption}
-											readOnly={key === "address" && !!watch("recipientAddressId")}
-											type={key === "email" ? "email" : type === "date" ? "date" : "text"}
-											inputMode={type === "decimal" ? "decimal" : undefined}
-										/>
+										<Measure unit={unit}>
+											<input
+												{...input}
+												aria-label={caption}
+												readOnly={key === "mem" ? !canPack : key === "address" && !!watch("recipientAddressId")}
+												type={key === "email" ? "email" : type === "date" ? "date" : "text"}
+												inputMode={type === "decimal" ? "decimal" : undefined}
+											/>
+										</Measure>
 									)}
 									{invalid && (
 										<span className={s.fieldError} id="field-error">
@@ -494,11 +629,95 @@ export function total (values: (Big | null)[]) {
 	return values.reduce<Big>((sum, value) => sum.plus(value!), new Big(0));
 }
 
+export function contentWeight (lines: Line[], contents: Box["contents"]) {
+	return total(lines.filter(({ id }) => contents[id]).map(({ id, unitWeight }) => product(unitWeight, contents[id])));
+}
+
+// Keep the operator's input verbatim while typing. Saved pairs use tare as the fixed packaging weight.
+export function boxWeights (lines: Line[], boxes: Box[]) {
+	const children = new Map<string, Box[]>();
+	for (const box of boxes) {
+		if (!box.parentId) continue;
+		const group = children.get(box.parentId) ?? [];
+		group.push(box);
+		children.set(box.parentId, group);
+	}
+	const results = new Map<Box, ReturnType<typeof resolveWeights>>();
+
+	function calculate (box: Box): ReturnType<typeof resolveWeights> {
+		const saved = results.get(box);
+		if (saved) return saved;
+		const nested = children.get(box.id);
+		const weight = nested
+			? total(nested.map((child) => numberOf(calculate(child).gross)))
+			: contentWeight(lines, box.contents);
+		const result = resolveWeights(box, weight);
+		results.set(box, result);
+		return result;
+	}
+
+	return boxes.map(calculate);
+}
+
+function resolveWeights (box: Box, weight: Big | null) {
+	const net = weight ? display(weight) : "";
+	const tare = numberOf(box.tare);
+	const gross = numberOf(box.gross);
+	if (box.tare) return { net, tare: box.tare, gross: weight && tare?.gte(0) ? display(weight.plus(tare)) : "" };
+	return {
+		net,
+		gross: box.gross || "",
+		tare: weight && gross && gross.gte(weight) ? display(gross.minus(weight)) : ""
+	};
+}
+
+export function boxTitle (box: Box, index: number) {
+	return box.boxId?.trim() || "Collo " + (index + 1);
+}
+
+function weightIssue (box: Box, calculatedNet: string, index: number): Issue | undefined {
+	const name = "boxes." + index + ".";
+	const prefix = boxTitle(box, index) + " · ";
+	if (box.tare) {
+		if (!numberOf(box.tare)?.gte(0)) return {
+			name: name + "tare",
+			message: prefix + "La tara deve essere un numero non negativo."
+		};
+	} else if (box.gross) {
+		const gross = numberOf(box.gross);
+		const net = numberOf(calculatedNet);
+		if (!gross?.gte(0)) return {
+			name: name + "gross",
+			message: prefix + "Il lordo deve essere un numero non negativo."
+		};
+		if (net && gross.lt(net)) return {
+			name: name + "gross",
+			message: prefix + "Il peso lordo non può essere inferiore al netto di " + display(net) + " kg."
+		};
+	}
+}
+
+export function weightError ({ lines, boxes }: Values) {
+	const weights = boxWeights(lines, boxes);
+	for (const [index, box] of boxes.entries()) {
+		const issue = weightIssue(box, weights[index].net, index);
+		if (issue) return issue;
+	}
+}
+
 export function packed (boxes: Box[], id: string, except?: number) {
 	return boxes.reduce(
 		(sum, b, i) => (i === except ? sum : sum.plus(numberOf(b.contents[id]) ?? 0)),
 		new Big(0),
 	);
+}
+
+export function readyToConsolidate (lines: Line[], boxes: Box[]) {
+	return lines.length > 0 && boxes.length > 0 && boxes.every((box) => box.mem?.trim()) &&
+		lines.every((line) => {
+			const quantity = numberOf(line.quantity);
+			return quantity && quantity.gt(0) && packed(boxes, line.id).eq(quantity);
+		});
 }
 
 export function allocationError ({ lines, boxes }: Values): Issue | undefined {
@@ -510,7 +729,7 @@ export function allocationError ({ lines, boxes }: Values): Issue | undefined {
 			const name = "boxes." + index + ".contents." + l.id;
 			const qty = numberOf(raw);
 			const label =
-				"Collo " + (index + 1) + ", riga " + (i + 1) + " · " + (l.code || l.description || "Merce");
+				boxTitle(b, index) + ", riga " + (i + 1) + " · " + (l.code || l.description || "Merce");
 			if (!qty?.gt(0))
 				return { name, message: label + ": inserisci una quantità positiva o svuota il campo." };
 			const remaining = residual[i];

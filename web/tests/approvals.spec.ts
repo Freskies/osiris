@@ -179,8 +179,21 @@ test("la Scrivania apre le due firme prima delle bozze e nasconde i blocchi vuot
 			case "/api/rds":
 				return route.fulfill({ json: { sites: [site], deskCount: 1, approvalCount: items.length } });
 			case "/api/desk":
+			case "/api/rds/query":
 				return route.fulfill({
-					json: { items: [{ id: "3", number: "Bozza 3", siteId: site.id, self: "/rds/3", status: "Bozza" }] },
+					json: {
+						total: 1,
+						items: [{ id: "3", number: "Bozza 3", siteId: site.id, self: "/rds/3", status: "Bozza" }]
+					},
+				});
+			case "/api/rds/catalogs":
+				return route.fulfill({ json: { version: "1", catalogs: {}, units: [] } });
+			case "/api/rds/3":
+				return route.fulfill({
+					json: {
+						id: "3", number: "Bozza 3", siteId: site.id, status: "Bozza", actions: ["edit"],
+						version: 1, lines: [], boxes: [], requester: "test",
+					},
 				});
 			case "/api/approvals/1":
 				if (unavailable) return route.fulfill({ status: 404 });
@@ -230,6 +243,13 @@ test("la Scrivania apre le due firme prima delle bozze e nasconde i blocchi vuot
 	await modal.getByRole("button", { name: "Chiudi", exact: true }).click();
 	await expect(modal).toHaveCount(0);
 	await drafts.click();
+	await page.getByText("Bozza 3").click();
+	await page.getByRole("button", { name: "Torna alla Scrivania" }).click();
+	await expect(drafts).toHaveAttribute("aria-pressed", "true");
+	await page.goForward();
+	await expect(page).toHaveURL(new URL("/rds/3", origin).href);
+	await page.goBack();
+	await expect(drafts).toHaveAttribute("aria-pressed", "true");
 	await expect(page.getByText("Bozza 3")).toBeVisible();
 	await pending.click();
 	await expect(page.getByRole("button", { name: "Approva", exact: true })).toHaveCount(0);
@@ -239,4 +259,11 @@ test("la Scrivania apre le due firme prima delle bozze e nasconde i blocchi vuot
 	await expect(badge).toHaveText("1");
 	await expect(drafts).toHaveAttribute("aria-pressed", "true");
 	await expect(page.getByRole("button", { name: /in attesa della tua firma/ })).toHaveCount(0);
+
+	await page.getByTitle("Richieste di Spedizione").click();
+	await page.getByText("Bozza 3").click();
+	await page.getByRole("button", { name: "Torna alla lista delle pratiche" }).click();
+	await expect(page).toHaveURL(new URL("/rds", origin).href);
+	await page.goBack();
+	await expect(page).toHaveURL(new URL("/", origin).href);
 });

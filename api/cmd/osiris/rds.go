@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
@@ -24,11 +25,15 @@ func problem(w http.ResponseWriter, status int, code, message string) {
 }
 
 const draftFields = `jsonb_build_object('id',d.id,'siteId',d.site_id,'requester',d.requester,
- 'version',d.version,'status',d.status,'number',d.base_number||case when d.revision>1 then '-'||d.revision else '' end,'self','/rds/'||d.id,'inherited',d.creation_estimated,'updatedAt',d.updated_at,'updatedBy',d.updated_by,'createdAt',d.created_at,'createdBy',d.requester,
+	'version',d.version,'status',d.status,'number',d.base_number||case when d.revision>1 then '-'||d.revision else '' end,'self','/rds/'||d.id,'inherited',d.creation_estimated,'updatedAt',d.updated_at,'updatedBy',d.updated_by,'createdAt',d.created_at,'createdBy',d.requester,
+	'consolidatedAt',d.consolidated_at,
 	'decisions', (select jsonb_object_agg(position,jsonb_build_object('signer',signer,'reason',rejection)) from rds_approvals where draft_id=d.id and signer is not null),
- 'actions',case when d.status='Rifiutata' and a.can_create and a.can_edit
- and not exists(select 1 from rds_drafts child where child.predecessor=d.id) then array['read','revise']
- when d.status='Bozza' and a.can_edit then array['read','edit'] when d.status='Bozza' and a.can_pack then array['read','pack'] else array['read'] end ||
+	'actions',case when d.status='Rifiutata' and a.can_create and a.can_edit
+	and not exists(select 1 from rds_drafts child where child.predecessor=d.id) then array['read','revise']
+	when d.status='Bozza' and a.can_edit then array['read','edit']
+	when d.status in ('Bozza','In Firma','Autorizzata') and a.can_pack then array['read','pack'] else array['read'] end ||
+	case when d.status='Autorizzata' and a.can_consolidate
+	then array['consolidate'] else array[]::text[] end ||
 	case when d.requester=$1 and a.can_edit and d.status in ('Bozza','In Firma','Autorizzata')
 	then array['cancel'] else array[]::text[] end)`
 
@@ -50,21 +55,26 @@ const rdsCatalogs = `SELECT jsonb_build_object(
 FROM rds_catalog_versions WHERE EXISTS (SELECT FROM rds_access WHERE username=$1)`
 
 const catalogData = `jsonb_build_object(
- 'catalogs', (SELECT jsonb_object_agg(kind, entries) FROM (
-   SELECT kind, jsonb_agg(jsonb_build_object('code',code,'name',name) ORDER BY code) entries
-   FROM reference_entries WHERE kind IN ('causes','kinds','incoterms','currencies','porto','choices')
-   GROUP BY kind
-   UNION ALL
-   SELECT 'materialTypes',jsonb_agg(jsonb_build_object('code',code,'name',description) ORDER BY code)
-   FROM customs_codes WHERE obsolete IS NOT TRUE
-   UNION ALL
-   SELECT 'countries',jsonb_agg(jsonb_build_object('code',c.code,'name',c.name,'alias',p.name) ORDER BY c.code)
-   FROM countries c LEFT JOIN phone_regions p USING (code)
-   UNION ALL
-   SELECT 'phones',jsonb_agg(jsonb_build_object('code',p.code,'name',p.name,'prefix',p.prefix,'alias',c.name) ORDER BY p.code)
-   FROM phone_regions p LEFT JOIN countries c USING (code)
- ) catalogs),
- 'units', (SELECT jsonb_agg(jsonb_build_object('code',code,'label',label) ORDER BY position,code) FROM material_units)
+	'catalogs', (SELECT jsonb_object_agg(kind, entries) FROM (
+		SELECT kind, jsonb_agg(jsonb_build_object('code',code,'name',name) ORDER BY code) entries
+		FROM reference_entries WHERE kind IN ('causes','kinds','incoterms','currencies','porto','choices','packaging')
+		GROUP BY kind
+		UNION ALL
+		SELECT 'licenses',jsonb_agg(to_jsonb(l) ORDER BY code) FROM trade_licenses l
+		UNION ALL
+		SELECT 'exportNotes',jsonb_agg(jsonb_build_object('code',code,'name',name,'template',template) ORDER BY code)
+		FROM export_notes
+		UNION ALL
+		SELECT 'materialTypes',jsonb_agg(jsonb_build_object('code',code,'name',description) ORDER BY code)
+		FROM customs_codes WHERE obsolete IS NOT TRUE
+		UNION ALL
+		SELECT 'countries',jsonb_agg(jsonb_build_object('code',c.code,'name',c.name,'alias',p.name) ORDER BY c.code)
+		FROM countries c LEFT JOIN phone_regions p USING (code)
+		UNION ALL
+		SELECT 'phones',jsonb_agg(jsonb_build_object('code',p.code,'name',p.name,'prefix',p.prefix,'alias',c.name) ORDER BY p.code)
+		FROM phone_regions p LEFT JOIN countries c USING (code)
+	) catalogs),
+	'units', (SELECT jsonb_agg(jsonb_build_object('code',code,'label',label) ORDER BY position,code) FROM material_units)
 )`
 
 func (a auth) drafts(w http.ResponseWriter, r *http.Request) {
@@ -115,15 +125,15 @@ func (a auth) drafts(w http.ResponseWriter, r *http.Request) {
 			err = a.db.QueryRowContext(ctx, deskSQL, user.Username).Scan(&result)
 		} else if id == "" {
 			err = a.db.QueryRowContext(ctx, `SELECT jsonb_build_object(
- 'sites', COALESCE((SELECT jsonb_agg(jsonb_build_object('id',s.id,'name',s.name,'canCreate',a.can_create,'responsible',a.responsible,'ursResponsible',a.urs_responsible,
- 'code',coalesce(s.short_code,upper(s.id)),
- 'nextByYear',case when a.can_create then coalesce((
-    SELECT jsonb_object_agg(substr(prefix,4,4),(last_number+1)::text)
-    FROM rds_counters WHERE substr(prefix,8)=coalesce(s.short_code,upper(s.id))
- ),'{}') end) ORDER BY s.name)
- FROM rds_sites s JOIN rds_access a ON a.site_id=s.id WHERE a.username=$1),'[]'),
+	'sites', COALESCE((SELECT jsonb_agg(jsonb_build_object('id',s.id,'name',s.name,'canCreate',a.can_create,'canPack',a.can_pack,'responsible',a.responsible,'ursResponsible',a.urs_responsible,
+	'code',coalesce(s.short_code,upper(s.id)),
+	'nextByYear',case when a.can_create then coalesce((
+		SELECT jsonb_object_agg(substr(prefix,4,4),(last_number+1)::text)
+		FROM rds_counters WHERE substr(prefix,8)=coalesce(s.short_code,upper(s.id))
+	),'{}') end) ORDER BY s.name)
+	FROM rds_sites s JOIN rds_access a ON a.site_id=s.id WHERE a.username=$1),'[]'),
 	'approvalCount', (SELECT count(distinct draft_id) FROM pending_approvals WHERE username=$1),
- 'deskCount', (SELECT count(*)`+deskScope+`))`, user.Username).Scan(&result)
+	'deskCount', (SELECT count(*)`+deskScope+`))`, user.Username).Scan(&result)
 		} else {
 			err = a.db.QueryRowContext(ctx, "SELECT "+draftFields+" || d.body"+visibleDrafts+"WHERE d.id::text=$2", user.Username, id).Scan(&result)
 		}
@@ -139,9 +149,10 @@ func (a auth) drafts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		Site    string `json:"siteId"`
-		Version int64  `json:"version"`
-		Submit  bool   `json:"submit"`
+		Site        string `json:"siteId"`
+		Version     int64  `json:"version"`
+		Consolidate bool   `json:"consolidate"`
+		Submit      bool   `json:"submit"`
 		draftBody
 	}
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<20))
@@ -163,6 +174,15 @@ func (a auth) drafts(w http.ResponseWriter, r *http.Request) {
 	}
 	if decoder.Decode(new(any)) != io.EOF {
 		problem(w, 422, "invalid_json", "La richiesta contiene dati aggiuntivi dopo la bozza.")
+		return
+	}
+	if r.Pattern == "POST /api/rds/boxes/fit" {
+		// Pure geometry check without reading a draft.
+		message := ""
+		if issue := checkDimensions(input.Boxes); issue != nil {
+			message = issue.Error()
+		}
+		writeJSON(w, 200, map[string]string{"message": message})
 		return
 	}
 	if strings.TrimSpace(input.Site) == "" {
@@ -226,8 +246,8 @@ func (a auth) drafts(w http.ResponseWriter, r *http.Request) {
 		unavailable()
 		return
 	}
-	var create, edit, pack, submit bool
-	err = tx.QueryRowContext(ctx, "SELECT can_create,can_edit,can_pack,can_submit FROM rds_access WHERE username=$1 AND site_id=$2", user.Username, input.Site).Scan(&create, &edit, &pack, &submit)
+	var create, edit, pack, submit, consolidate bool
+	err = tx.QueryRowContext(ctx, "SELECT can_create,can_edit,can_pack,can_submit,can_consolidate FROM rds_access WHERE username=$1 AND site_id=$2", user.Username, input.Site).Scan(&create, &edit, &pack, &submit, &consolidate)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		unavailable()
 		return
@@ -237,7 +257,7 @@ func (a auth) drafts(w http.ResponseWriter, r *http.Request) {
 	if packing {
 		edit = pack
 	}
-	if (input.Submit && (!submit || packing || revise || cancel)) || ((id == "" || revise) && !create) || (id != "" && !edit) {
+	if (input.Consolidate && (!packing || !consolidate)) || (input.Submit && (!submit || packing || revise || cancel)) || ((id == "" || revise) && !create) || (id != "" && !edit) {
 		problem(w, 403, "scope_changed", "Accesso alla bozza non consentito.")
 		return
 	}
@@ -289,7 +309,12 @@ func (a auth) drafts(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			input.draftBody = previous
-		} else if state != "Bozza" {
+		} else if input.Consolidate {
+			if state != "Autorizzata" {
+				problem(w, 409, "invalid_status", "La RDS non può essere consolidata.")
+				return
+			}
+		} else if state != "Bozza" && !(packing && (state == "In Firma" || state == "Autorizzata")) {
 			problem(w, 409, "invalid_status", "La pratica non è più modificabile.")
 			return
 		}
@@ -297,14 +322,18 @@ func (a auth) drafts(w http.ResponseWriter, r *http.Request) {
 			boxes := input.Boxes
 			input.draftBody = previous
 			input.Boxes = boxes
-			if issue := input.validatePacking(); issue != nil {
-				problem(w, 422, "invalid_packing", issue.Error())
+			if issue := input.checkPacking(input.Consolidate); issue != nil {
+				packingProblem(w, issue)
 				return
 			}
 		}
 		if !input.Submit && input.OpeningDate == "" {
 			input.OpeningDate = previous.OpeningDate
 		}
+	}
+	if !pack && input.changesMem(previous) {
+		problem(w, 403, "mem_forbidden", "Solo l’Ufficio Ricezione e Spedizione della sede può modificare i bollini MEM.")
+		return
 	}
 	if !packing {
 		input.Reason = strings.TrimSpace(input.Reason)
@@ -315,11 +344,7 @@ func (a auth) drafts(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if issue := input.validatePacking(); issue != nil {
-			if invalid, ok := issue.(*invalidField); ok {
-				fieldProblem(w, invalid.path, invalid.message)
-			} else {
-				problem(w, 422, "invalid_packing", issue.Error())
-			}
+			packingProblem(w, issue)
 			return
 		}
 		for _, field := range []struct{ path, kind, value, prior string }{
@@ -378,6 +403,24 @@ func (a auth) drafts(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+		for _, choice := range []struct{ field, code, prior, query, message string }{
+			{"license", input.License, previous.License, "SELECT code FROM trade_licenses WHERE code=$1 FOR SHARE", "Scegli una licenza dall’elenco."},
+			{"exportNote", input.ExportNote, previous.ExportNote, "SELECT code FROM export_notes WHERE code=$1 FOR SHARE", "Scegli una nota dall’elenco."},
+		} {
+			if choice.code == "" || choice.code == choice.prior {
+				continue
+			}
+			var code string
+			err = tx.QueryRowContext(ctx, choice.query, choice.code).Scan(&code)
+			if errors.Is(err, sql.ErrNoRows) {
+				fieldProblem(w, choice.field, choice.message)
+				return
+			}
+			if err != nil {
+				unavailable()
+				return
+			}
+		}
 		oldUnits := map[string]string{}
 		for _, l := range previous.Lines {
 			oldUnits[l.ID] = l.Unit
@@ -413,6 +456,31 @@ func (a auth) drafts(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	// Match by parcel ID so reordering or nesting preserves legacy free-text types.
+	priorTypes := make(map[string]string, len(previous.Boxes))
+	for _, box := range previous.Boxes {
+		priorTypes[box.ID] = box.BoxType
+	}
+	changedTypes := map[string]string{}
+	for _, box := range input.Boxes {
+		if box.BoxType != "" && box.BoxType != priorTypes[box.ID] {
+			changedTypes[box.BoxType] = box.ID
+		}
+	}
+	if len(changedTypes) > 0 {
+		var invalid string
+		err = tx.QueryRowContext(ctx, `SELECT t.code FROM unnest($1::text[]) AS t(code)
+			WHERE NOT EXISTS (SELECT FROM reference_entries WHERE kind='packaging' AND code=t.code)
+			LIMIT 1`, slices.Collect(maps.Keys(changedTypes))).Scan(&invalid)
+		if err == nil {
+			fieldProblem(w, "boxes."+changedTypes[invalid]+".boxType", "Scegli un tipo di imballo dall’elenco.")
+			return
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			unavailable()
+			return
+		}
+	}
 	if !packing && !revise {
 		stage, last := 0, ""
 		for i := range input.Approvers {
@@ -435,15 +503,17 @@ func (a auth) drafts(w http.ResponseWriter, r *http.Request) {
 	if revise {
 		status = 201
 		err = tx.QueryRowContext(ctx, `INSERT INTO rds_drafts(site_id,requester,updated_by,body,predecessor)
- SELECT site_id,$2,$2,body,id FROM rds_drafts WHERE id::text=$1
- ON CONFLICT(predecessor) DO NOTHING RETURNING id::text`, id, user.Username).Scan(&id)
+	SELECT site_id,$2,$2,body,id FROM rds_drafts WHERE id::text=$1
+	ON CONFLICT(predecessor) DO NOTHING RETURNING id::text`, id, user.Username).Scan(&id)
 		if errors.Is(err, sql.ErrNoRows) {
 			problem(w, 409, "already_revised", "Esiste già una revisione di questa pratica.")
 			return
 		}
 	} else if packing {
 		_, err = tx.ExecContext(ctx, `UPDATE rds_drafts SET body=jsonb_set(body,'{boxes}',$1::jsonb->'boxes'),
-			version=version+1,updated_by=$2,updated_at=now() WHERE id::text=$3`, body, user.Username, id)
+			status=CASE WHEN $4 THEN 'Consolidata' ELSE status END,
+			consolidated_at=CASE WHEN $4 THEN now() END,
+			version=version+1,updated_by=$2,updated_at=now() WHERE id::text=$3`, body, user.Username, id, input.Consolidate)
 	} else if id == "" {
 		status = 201
 		err = tx.QueryRowContext(ctx, "INSERT INTO rds_drafts(site_id,requester,updated_by,body) VALUES($1,$2,$2,$3) RETURNING id::text", input.Site, user.Username, body).Scan(&id)
@@ -483,4 +553,12 @@ func requiredProblem(w http.ResponseWriter, fields map[string]string) {
 func fieldProblem(w http.ResponseWriter, path, message string) {
 	w.Header().Set("Content-Type", "application/problem+json")
 	writeJSON(w, 422, map[string]any{"code": "invalid_field", "message": message, "fieldErrors": map[string]string{path: message}})
+}
+
+func packingProblem(w http.ResponseWriter, issue error) {
+	if invalid, ok := issue.(*invalidField); ok {
+		fieldProblem(w, invalid.path, invalid.message)
+		return
+	}
+	problem(w, 422, "invalid_packing", issue.Error())
 }

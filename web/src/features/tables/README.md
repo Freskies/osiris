@@ -4,6 +4,8 @@
 la ricerca e la posizione di scorrimento del menu restano invariate. Solo il pannello dati `CatalogView`
 ha una chiave per catalogo. Scorre solo l’elenco dei pulsanti. Il titolo e la ricerca rimangono visibili
 sopra la lista e la barra di scorrimento lascia liberi gli angoli del riquadro.
+Il menu desktop e la ricerca nei dati usano [SearchField](../../shared/SearchField.tsx). La X cancella solo
+la ricerca corrispondente e riporta il cursore nel campo senza cambiare la tabella aperta.
 Il menu apre Nominativi e mostra i cataloghi usati in RDS. Ogni voce ha un’icona distinta.
 La stretta di mano identifica gli Incoterms. Il documento identifica le RDS nel menu e in Scrivania.
 Intrastat resta disponibile dal collegamento diretto `/admin/tabelle?tabella=intrastat`. Le altre tabelle
@@ -63,6 +65,19 @@ al [controllo delle versioni dei menu](../rds/README.md#origine-dei-menu), anche
 | Programmi, Commesse, Centri di costo        | Indica il codice programma nella commessa. Chiuso esclude la voce dalle nuove scelte, salvo programmi ancora collegati a commesse aperte. |
 | CIG e CUP                                   | Indica il codice commessa e almeno uno tra CIG e CUP. Ogni riga rappresenta una combinazione consentita.                                  |
 | Siti                                        | Puoi cambiare il nome solo nei siti per cui hai il permesso di modifica.                                                                  |
+
+**Tipi imballo** gestisce i codici e le descrizioni del menu in Colli / Imballi. La migrazione
+[00019](../../../../db/migrations/00019_packaging.sql) importa le 31 coppie `imb_id` e `imb_des` di
+`dbo.imballi` senza sovrascrivere i codici già presenti. Singolare e plurale hanno codici distinti.
+
+**Licenze** usa il protocollo come codice e mostra programma, tipo e scadenza nella descrizione.
+In **Note Export Controlled** gestisci codice, descrizione, documento di riferimento, modello e nota aggiuntiva.
+Solo il modello viene copiato nella RDS. Entrambi i cataloghi aggiornano la versione dei menu.
+
+Dopo la migrazione [00020](../../../../db/migrations/00020_trade_compliance.sql), dal ripristino LocalDB
+di Osiris_20261113.bak puoi caricare solo LICENZE (2 voci) e NOTEEXPOCONT (11 voci). Dalla radice esegui
+`./scripts/import-master-data.ps1 -SourceDatabase OsirisRipristinato -TargetDatabase osiris -TradeOnly`
+sostituendo i nomi dei database. L’importazione ignora i codici già presenti.
 
 Per un altro catalogo aggiorna menu, colonne e modulo. Verifica proiezione e autorizzazioni
 nell’[handler Go](../../../../api/cmd/osiris/tables.go). Prova selezioni successive ed esportazione

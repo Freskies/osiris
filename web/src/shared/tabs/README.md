@@ -6,14 +6,17 @@ identificativi sono stabili anche se si riordinano le schede, si traduce il tito
 ```tsx
 const [active, select] = useState<"open" | "closed">("open");
 const tabs = [
-  { id: "open", label: "Aperte", count: aperte.length },
-  { id: "closed", label: "Chiuse", count: chiuse.length },
+	{ id: "open", label: "Aperte", count: aperte.length },
+	{ id: "closed", label: "Chiuse", count: chiuse.length },
 ] as const;
 
 <Tabs label="Stato pratiche" items={tabs} active={active} onChange={select}>
-  {active === "open" ? <Aperte /> : <Chiuse />}
+	{active === "open" ? <Aperte /> : <Chiuse />}
 </Tabs>
 ```
+
+Imposta `separatorBefore: true` sulla prima scheda di un nuovo gruppo per mostrare una linea verticale.
+Il separatore è decorativo e non riceve il focus.
 
 Tab porta alla scheda selezionata. Le frecce orizzontali, Home e Fine spostano il focus. Invio o Spazio attivano la
 scheda. L’attivazione esplicita evita di interrogare il server mentre si attraversano le schede. Il pulsante è sempre di
