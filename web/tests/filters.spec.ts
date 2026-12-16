@@ -75,6 +75,7 @@ test("Filtri per valori, numeri e date", async ({ page }) => {
 	await expect(panel.getByRole("checkbox", { name: "Ada" })).not.toBeChecked();
 	await button("Deseleziona tutto").click();
 	await expect(rows).toHaveCount(0);
+	await expect(page.locator("h1")).toHaveText("Richieste di Spedizione (0)");
 	expect(await geometry()).toEqual(original);
 	await button("Stato").click();
 	await expect(panel.getByRole("checkbox")).toHaveCount(0);
@@ -204,6 +205,7 @@ test("La lista RDS carica a blocchi e filtra anche le richieste non caricate", a
 	await page.goto(base + "/rds");
 	const rows = page.locator("tbody tr");
 	await expect(rows).toHaveCount(25);
+	await expect(page.locator("h1")).toHaveText("Richieste di Spedizione (51)");
 	await rows.last().scrollIntoViewIfNeeded();
 	await expect(rows).toHaveCount(50);
 	await expect(page.getByRole("button", { name: /Pagina successiva|Pagina precedente/ })).toHaveCount(0);
@@ -213,6 +215,7 @@ test("La lista RDS carica a blocchi e filtra anche le richieste non caricate", a
 	await page.getByRole("button", { name: "Solo Anna" }).click();
 	await expect(rows).toHaveCount(1);
 	await expect(rows).toContainText("R-50");
+	await expect(page.locator("h1")).toHaveText("Richieste di Spedizione (1)");
 });
 
 test("Lo scorrimento aggiunge i risultati e consente di riprovare dopo un errore", async ({ page }) => {
@@ -270,7 +273,8 @@ test("La Scrivania usa solo le attività assegnate dal server", async ({ page })
 					]
 				}
 			});
-		return route.fulfill({ json: { sites: [{ id: "A", name: "Roma" }], deskCount: 1 } });
+		if (path === "/api/approvals") return route.fulfill({ json: { items: [] } });
+		return route.fulfill({ json: { sites: [{ id: "A", name: "Roma", responsible: true }], deskCount: 1 } });
 	});
 	await page.goto(base + "/");
 	await expect(page.locator("tbody tr")).toContainText("R-1");

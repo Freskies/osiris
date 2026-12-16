@@ -1,3 +1,11 @@
+import {
+	allocationError,
+	boxesForSave,
+	type PackingDraft,
+	boxFields,
+	dimensionErrors
+} from "../src/shared/packing/model";
+import { defaults } from "../src/shared/practice/fieldTypes";
 import { selectDraftMaterial } from "./selectMaterial";
 import { expect, test } from "@playwright/test";
 import { saveDraft } from "./saveDraft";
@@ -190,4 +198,93 @@ test("open a row, split a material between packages and reopen the saved draft",
 	await click("Collo 2");
 	await click("Gestisci merce");
 	await expect(page.getByRole("dialog", { name: "Merce nel collo" }).getByLabel("Quantità nel collo per riga 1")).toBeDisabled();
+});
+
+test("solo imballaggio, cambio scheda e consolidamento in sola lettura", async ({ page }) => {
+	const origin = process.env.DRAFT_TEST_URL ?? process.env.SMOKE_URL ?? "http://127.0.0.1:8080";
+	const site = { id: "roma", name: "Roma", canPack: true };
+	const line = { id: "a", code: "ABC", quantity: "10", unit: "NR", unitWeight: "2" };
+	const baseBox = {
+		id: "b", boxId: "B1", contents: { a: "10" }, boxDescription: "Prova", boxType: "PLT",
+		length: "50", width: "40", height: "20", stackable: false, stackNotes: "", shock: false, shockNotes: "",
+	};
+	const box = { ...baseBox, tare: "1", createdBy: "test" };
+	let record = {
+		id: "test", siteId: site.id, number: "RDS01", status: "Autorizzata", version: 3,
+		actions: ["pack", "consolidate"], lines: [line], boxes: [box],
+	};
+	await page.route(url => url.pathname === "/api/session", route => route.fulfill({
+		json: { authenticated: true, username: "test", expiresAt: Date.now() / 1000 + 600 },
+	}));
+	await page.route(url => url.pathname === "/api/rds", route => route.fulfill({
+		json: {
+			sites: [site],
+			deskCount: 0
+		}
+	}));
+	await page.route(url => url.pathname === "/api/rds/catalogs", route => route.fulfill({
+		json: {
+			catalogs: {},
+			units: []
+		}
+	}));
+	await page.route(url => url.pathname === "/api/rds/test", route => route.fulfill({ json: record }));
+	const writes: unknown[] = [];
+	await page.route(url => url.pathname === "/api/rds/test/boxes", route => {
+		const body = route.request().postDataJSON();
+		writes.push(body);
+		record = { ...record, boxes: body.boxes, version: record.version + 1 };
+		if (body.consolidate) record = { ...record, status: "Consolidata", actions: [] };
+		return route.fulfill({ json: record });
+	});
+	const button = (name: string) => page.getByRole("button", { name, exact: true });
+	const open = async () => {
+		await page.getByRole("tab", { name: "Colli / Imballi (1)" }).click();
+		await button("B1").click();
+	};
+	await page.goto(origin + "/rds/test");
+	await expect(page.getByLabel("Data apertura")).toBeDisabled();
+	await open();
+	const mem = page.getByLabel("Bollini MEM 1");
+	await expect(mem).toHaveAttribute("data-pending", "true");
+	await expect(button("Consolida")).toHaveCount(0);
+	await mem.fill("MEM01");
+	await page.getByRole("tab", { name: "Merce (1)", exact: true }).click();
+	await expect(button("Aggiungi merce")).toHaveCount(0);
+	await open();
+	await expect(mem).toHaveValue("MEM01");
+	await page.getByLabel("Tara 1").fill("2");
+	await page.keyboard.press("Control+s");
+	await expect(button("Salva colli")).toHaveCount(0);
+	const boxes = [{ ...baseBox, mem: "MEM01", tare: "2", net: "20", gross: "22" }];
+	expect(writes).toEqual([{ boxes, siteId: site.id, version: 3 }]);
+	await button("Consolida").click();
+	await button("Conferma consolidamento").click();
+	await expect(page.getByText("Consolidata", { exact: true })).toBeVisible();
+	await expect(mem).not.toBeEditable();
+	expect(writes[1]).toEqual({ boxes, siteId: site.id, version: 4, consolidate: true });
+	await expect(button("Elimina")).toHaveCount(0);
+	await expect(button("Gestisci merce")).toBeDisabled();
+});
+
+test("pesi e residui dipendono solo da righe e colli della pratica", () => {
+	const fields = { ...defaults(boxFields), length: "5", width: "5", height: "5" };
+	const draft: PackingDraft = {
+		lines: [{ id: "m", code: "M", description: "Prova", unit: "NR", quantity: "10", unitWeight: "2" }],
+		boxes: [
+			{ ...fields, id: "p", length: "10", contents: {} },
+			{ ...fields, id: "a", parentId: "p", contents: { m: "4" }, tare: "1" },
+			{ ...fields, id: "b", parentId: "p", contents: { m: "6" }, tare: "2" },
+		],
+	};
+	expect(dimensionErrors(draft.boxes)).toEqual([]);
+	expect(allocationError(draft)).toBeUndefined();
+	const [parent, a, b] = boxesForSave(draft);
+	expect([parent.net, a.gross, b.gross]).toEqual(["23", "9", "14"]);
+	draft.lines[0].unitWeight = "2,5";
+	expect(boxesForSave(draft)[0].net).toBe("28");
+	draft.lines[0].quantity = "9";
+	expect(allocationError(draft)?.name).toBe("boxes.2.contents.m");
+	draft.boxes[1] = { ...draft.boxes[1], height: "" };
+	expect(dimensionErrors(draft.boxes)[0].name).toBe("boxes.1.height");
 });

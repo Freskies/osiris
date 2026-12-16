@@ -112,7 +112,7 @@ for (const [scenario, units] of Object.entries({ missing: undefined, null: null,
 		await expect(description).toHaveValue("Ricambio");
 		await expect(unit).toHaveValue("kg");
 		await description.fill("Ricambio modificato");
-		for (const hint of ["Codice export", "Codice CAPEX", "Temperatura", "Livello di sicurezza", "Peso netto pericoloso", "Note raggi X", "Note sponda idraulica"]) {
+		for (const hint of ["Codice export", "Codice CAPEX", "Temperatura", "Livello di sicurezza", "Peso netto pericoloso", "Note sponda idraulica"]) {
 			const joined = await page.getByPlaceholder(hint, { exact: true }).evaluate((input) => {
 				const row = input.closest('[role="group"]')!;
 				return row.clientWidth === row.parentElement!.clientWidth &&
@@ -142,22 +142,31 @@ for (const [scenario, units] of Object.entries({ missing: undefined, null: null,
 			await expect(detail).toHaveValue("");
 			await detail.fill(value);
 		}
-		for (const [label, hint, value] of [
-			["Dangerous", "Peso netto pericoloso", "2"],
-			["Sottoponibile a raggi X", "Note raggi X", "Prova"],
-		]) {
-			const choice = page.getByRole("combobox", { name: label, exact: true });
-			const detail = page.getByPlaceholder(hint, { exact: true });
-			await expect(choice.locator("../..")).toHaveCSS("background-color", "rgb(255, 255, 255)");
-			await choice.fill("si");
-			await choice.press("Enter");
-			await detail.fill(value);
-			if (label === "Dangerous") await expect(detail.locator("..")).toHaveText("kg");
-			await choice.fill("no");
-			await choice.press("Enter");
-			await expect(detail).toBeDisabled();
-			await expect(detail).toHaveValue("");
-		}
+		const dangerous = page.getByRole("combobox", { name: "Dangerous", exact: true });
+		const weightDetail = page.getByPlaceholder("Peso netto pericoloso");
+		await dangerous.fill("si");
+		await dangerous.press("Enter");
+		await weightDetail.fill("2");
+		await expect(weightDetail.locator("..")).toHaveText("kg");
+		await dangerous.fill("no");
+		await dangerous.press("Enter");
+		await expect(weightDetail).toBeDisabled();
+		await expect(weightDetail).toHaveValue("");
+
+		const xray = page.getByRole("combobox", { name: "Sottoponibile a raggi X", exact: true });
+		const notes = page.getByPlaceholder("Descrizione impedimento raggi X");
+		await expect(notes).toBeHidden();
+		await xray.fill("no");
+		await xray.press("Enter");
+		await expect(notes).toHaveCSS("border-top-color", orange);
+		await notes.fill("Prova");
+		await xray.fill("si");
+		await xray.press("Enter");
+		await expect(notes).toBeHidden();
+		await xray.fill("no");
+		await xray.press("Enter");
+		await expect(notes).toHaveValue("");
+		await notes.fill("Prova");
 		const type = page.getByLabel("Tipologia materiale", { exact: true });
 		await type.fill("cavi");
 		await type.press("Enter");
@@ -199,7 +208,7 @@ for (const [scenario, units] of Object.entries({ missing: undefined, null: null,
 		expect(saved).toMatchObject({
 			lines: [{ code: "SAP42", unit: "kg", capex: "CP42", materialType: "001", origin: "Italia", originCode: "IT" }],
 		});
-		await expect(page.getByPlaceholder("Note raggi X")).toBeDisabled();
+		await expect(notes).toHaveValue("Prova");
 		await expect(page.getByPlaceholder("Peso netto pericoloso")).toHaveValue("");
 		await expect(price).toHaveValue("4,20");
 		await expect(weight).toHaveValue("2,5");

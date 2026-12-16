@@ -38,4 +38,10 @@ export type Catalogs = {
 	countries?: (Option & { alias?: string })[];
 	phones?: (Option & { prefix: string; alias?: string })[];
 };
-export type Directory = { sites: Site[]; deskCount: number; approvalCount?: number };
+export type Directory = {
+	dispatchAccess?: boolean;
+	dispatchCount?: number;
+	sites: Site[];
+	deskCount: number;
+	approvalCount?: number
+};

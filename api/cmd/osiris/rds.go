@@ -27,6 +27,9 @@ func problem(w http.ResponseWriter, status int, code, message string) {
 const draftFields = `jsonb_build_object('id',d.id,'siteId',d.site_id,'requester',d.requester,
 	'version',d.version,'status',d.status,'number',d.base_number||case when d.revision>1 then '-'||d.revision else '' end,'self','/rds/'||d.id,'inherited',d.creation_estimated,'updatedAt',d.updated_at,'updatedBy',d.updated_by,'createdAt',d.created_at,'createdBy',d.requester,
 	'consolidatedAt',d.consolidated_at,
+	'canDispatch',d.status='Consolidata' AND a.can_pack AND EXISTS(SELECT FROM dispatch_queue WHERE rds_id=d.id),
+	'canCancelConsolidated',d.status='Consolidata' AND EXISTS(SELECT FROM app_users WHERE username=$1 AND is_admin)
+	AND EXISTS(SELECT FROM dispatch_roots WHERE rds_id=d.id AND status IS DISTINCT FROM 'Confermata'),
 	'decisions', (select jsonb_object_agg(position,jsonb_build_object('signer',signer,'reason',rejection)) from rds_approvals where draft_id=d.id and signer is not null),
 	'actions',case when d.status='Rifiutata' and a.can_create and a.can_edit
 	and not exists(select 1 from rds_drafts child where child.predecessor=d.id) then array['read','revise']
@@ -46,13 +49,13 @@ const materialSearch = `SELECT jsonb_build_object('items',coalesce((
 	) m
 ),'[]')) WHERE EXISTS (SELECT FROM rds_access WHERE username=$1)`
 
-const visibleDrafts = ` FROM rds_drafts d JOIN rds_access a ON a.site_id=d.site_id AND a.username=$1 `
+const visibleDrafts = ` FROM rds_drafts d JOIN rds_read_scope a ON a.site_id=d.site_id AND a.username=$1 AND (NOT a.consolidated_only OR d.consolidated_at IS NOT NULL) `
 
 // Read versions and menus in one snapshot. Matching versions skip all catalog aggregates.
 const rdsCatalogs = `SELECT jsonb_build_object(
 	'version',menus::text,'accounting',accounting::text,'parties',parties::text,'sites',sites::text
 ) || CASE WHEN menus::text=$2 THEN '{}'::jsonb ELSE ` + catalogData + ` END
-FROM rds_catalog_versions WHERE EXISTS (SELECT FROM rds_access WHERE username=$1)`
+FROM rds_catalog_versions WHERE EXISTS (SELECT FROM rds_read_scope WHERE username=$1)`
 
 const catalogData = `jsonb_build_object(
 	'catalogs', (SELECT jsonb_object_agg(kind, entries) FROM (
@@ -132,7 +135,9 @@ func (a auth) drafts(w http.ResponseWriter, r *http.Request) {
 		SELECT jsonb_object_agg(substr(prefix,4,4),(last_number+1)::text)
 		FROM rds_counters WHERE substr(prefix,8)=coalesce(s.short_code,upper(s.id))
 	),'{}') end) ORDER BY s.name)
-	FROM rds_sites s JOIN rds_access a ON a.site_id=s.id WHERE a.username=$1),'[]'),
+	FROM rds_sites s JOIN rds_read_scope a ON a.site_id=s.id WHERE a.username=$1),'[]'),
+	'dispatchAccess', EXISTS(SELECT FROM dispatch_access WHERE username=$1),
+	'dispatchCount', `+dispatchDeskCount+`,
 	'approvalCount', (SELECT count(distinct draft_id) FROM approval_queue WHERE username=$1 AND on_desk),
 	'deskCount', (SELECT count(*)`+deskScope+`))`, user.Username).Scan(&result)
 		} else {
@@ -243,7 +248,8 @@ func (a auth) drafts(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback()
 	// Serialize permission revocations with the document write.
 	var permissionVersion int64
-	if err = tx.QueryRowContext(ctx, "SELECT permission_version FROM app_users WHERE username=$1 FOR SHARE", user.Username).Scan(&permissionVersion); err != nil {
+	var admin bool
+	if err = tx.QueryRowContext(ctx, "SELECT permission_version,is_admin FROM app_users WHERE username=$1 FOR SHARE", user.Username).Scan(&permissionVersion, &admin); err != nil {
 		unavailable()
 		return
 	}
@@ -255,6 +261,9 @@ func (a auth) drafts(w http.ResponseWriter, r *http.Request) {
 	}
 	cancel := r.Pattern == "POST /api/rds/{id}/cancel"
 	revise := r.Pattern == "POST /api/rds/{id}/revisions"
+	if cancel && admin {
+		edit = true
+	}
 	if packing {
 		edit = pack
 	}
@@ -276,7 +285,8 @@ func (a auth) drafts(w http.ResponseWriter, r *http.Request) {
 			unavailable()
 			return
 		}
-		if cancel && requester != user.Username {
+		adminCancel := cancel && admin && state == "Consolidata"
+		if cancel && !adminCancel && (requester != user.Username || !create) {
 			problem(w, 403, "not_requester", "Solo il richiedente può annullare la RDS.")
 			return
 		}
@@ -286,7 +296,22 @@ func (a auth) drafts(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if cancel {
-			if state != "Bozza" && state != "In Firma" && state != "Autorizzata" {
+			if adminCancel {
+				var remaining bool
+				err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT FROM dispatch_roots WHERE rds_id=$1 AND status IS DISTINCT FROM 'Confermata')", id).Scan(&remaining)
+				if err != nil {
+					unavailable()
+					return
+				}
+				if !remaining {
+					problem(w, 409, "all_dispatched", "Tutti i colli sono in DDC confermate.")
+					return
+				}
+				if _, err = tx.ExecContext(ctx, "UPDATE dispatches SET status='Annullata',version=version+1,updated_by=$2,updated_at=now() WHERE rds_id=$1 AND status='Bozza'", id, user.Username); err != nil {
+					unavailable()
+					return
+				}
+			} else if state != "Bozza" && state != "In Firma" && state != "Autorizzata" {
 				problem(w, 409, "invalid_status", "La RDS non può essere annullata.")
 				return
 			}

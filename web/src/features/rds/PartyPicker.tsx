@@ -25,7 +25,7 @@ type Party = Details & {
 };
 const recipientKey = (code: string) => ["rds", "recipient", code];
 
-export type PartyField = "recipient" | "owner" | "transferee" | "broker";
+export type PartyField = "recipient" | "owner" | "transferee" | "broker" | "carrier";
 type Props = { name: PartyField; label: string; invalid: boolean };
 
 function useRecipientDetails (code: string) {
@@ -47,7 +47,7 @@ function useRecipientDetails (code: string) {
 }
 
 export function PartyPicker ({ name, label, invalid }: Props) {
-	const { control, getValues, setValue, watch } = useFormContext<Values>();
+	const { control, getValues, setValue, watch } = useFormContext<Values & { carrier?: string }>();
 	const recipient = name === "recipient";
 	const code = recipient ? watch("recipientCode") : "";
 	const addressId = recipient ? watch("recipientAddressId") : "";

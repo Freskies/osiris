@@ -5,7 +5,7 @@ import { DraftContext, MissingContext, type Values } from "./DraftFields";
 import { commonFields } from "./fields";
 import { CatalogPicker, type Entry } from "../../shared/catalog/CatalogPicker";
 import app from "../../App.module.css";
-import s from "./Shipment.module.css";
+import s from "../../shared/practice/Fields.module.css";
 
 type Pair = { cig: string | null; cup: string | null };
 type Project = Entry & { program: string | null; pairs: Pair[] };

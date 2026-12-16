@@ -4,7 +4,7 @@ import { useFormContext } from "react-hook-form";
 import { phoneFields, phoneRegion } from "./contacts";
 import { DraftContext, MissingContext, type Values } from "./DraftFields";
 import { CatalogPicker } from "../../shared/catalog/CatalogPicker";
-import s from "./Shipment.module.css";
+import s from "../../shared/practice/Fields.module.css";
 
 function caption (name: string, code: string) {
 	return [name, code && "(" + code.toUpperCase() + ")"].filter(Boolean).join(" ");
@@ -22,7 +22,8 @@ export function CountryField ({ origin }: { origin?: `lines.${number}` }) {
 		return (
 			<label>
 				Nazione
-				<input aria-invalid={invalid} data-pending={pending.has(name) || undefined} name="country" readOnly value={caption(country, code)}/>
+				<input aria-invalid={invalid} data-pending={pending.has(name) || undefined} name="country" readOnly
+				       value={caption(country, code)}/>
 			</label>
 		);
 	}

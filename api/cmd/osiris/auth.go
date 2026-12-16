@@ -47,6 +47,9 @@ func newHandler(db *sql.DB, webDir string, secure bool) http.Handler {
 	mux.HandleFunc("GET /api/approvals", auth.drafts)
 	mux.HandleFunc("GET /api/approvals/{id}", auth.drafts)
 	mux.HandleFunc("POST /api/approvals/{id}", auth.drafts)
+	for _, route := range []string{"GET /api/ddc", "GET /api/ddc/new/{id}", "POST /api/ddc/new/{id}", "GET /api/ddc/{id}", "PUT /api/ddc/{id}", "POST /api/ddc/cancel/{id}"} {
+		mux.HandleFunc(route, auth.dispatch)
+	}
 	mux.HandleFunc("GET /api/desk", auth.drafts)
 	mux.HandleFunc("POST /api/rds/query", auth.drafts)
 	mux.HandleFunc("GET /api/rds", auth.drafts)
@@ -67,7 +70,7 @@ func newHandler(db *sql.DB, webDir string, secure bool) http.Handler {
 			w.Header().Set("Cache-Control", "no-store")
 			http.ServeFile(w, r, filepath.Join(webDir, "release.json"))
 		})
-		for _, route := range []string{"GET /{$}", "GET /approvazioni", "GET /admin", "GET /admin/tabelle", "GET /rds", "GET /rds/{id}"} {
+		for _, route := range []string{"GET /{$}", "GET /approvazioni", "GET /admin", "GET /admin/tabelle", "GET /rds", "GET /rds/{id}", "GET /ddc", "GET /ddc/{id}", "GET /ddc/nuova/{id}"} {
 			mux.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Cache-Control", "no-cache")
 				http.ServeFile(w, r, filepath.Join(webDir, "index.html"))

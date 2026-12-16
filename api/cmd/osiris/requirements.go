@@ -84,7 +84,7 @@ func (b draftBody) requiredFields(submit bool) map[string]string {
 		if l.Dangerous == "Sì" {
 			require(prefix+"dangerousWeight", l.DangerousWeight)
 		}
-		if l.Xray == "Sì" {
+		if l.Xray == "No" {
 			require(prefix+"xrayNotes", l.XrayNotes)
 		}
 	}

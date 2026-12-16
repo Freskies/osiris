@@ -1,3 +1,4 @@
+import { DispatchPage } from "./features/ddc/DispatchPage";
 import { Refine, useCustom } from "@refinedev/core";
 import routerProvider from "@refinedev/react-router";
 import { BrowserRouter, Link, NavLink, Route, Routes, useLocation, useNavigate } from "react-router";
@@ -63,8 +64,8 @@ function Workspace ({ user, logout, locked }: { user: Identity; logout: () => vo
 	});
 	const directory = query.data?.data;
 	const hasSites = !!directory?.sites.length;
-	const count = (directory?.deskCount ?? 0) + (directory?.approvalCount ?? 0);
-	const menus = useRdsCatalogs(user.username, !locked && hasSites && pathname.startsWith("/rds/"));
+	const count = (directory?.deskCount ?? 0) + (directory?.approvalCount ?? 0) + (directory?.dispatchCount ?? 0);
+	const menus = useRdsCatalogs(user.username, !locked && hasSites && (pathname.startsWith("/rds/") || pathname.startsWith("/ddc/")));
 	return (
 		<div className={styles.shell} data-compact={compact}>
 			<aside className={styles.sidebar}>
@@ -94,7 +95,9 @@ function Workspace ({ user, logout, locked }: { user: Identity; logout: () => vo
 					</Group>
 					<Group title="Ufficio Ricezione & Spedizione">
 						<Pending icon={PackageOpen} label="Entrata Merce"/>
-						<Pending icon={Truck} label="Uscita Merce"/>
+						{directory?.dispatchAccess ?
+							<NavLink to="/ddc" title="Uscita Merce"><Truck/><span>Uscita Merce</span></NavLink> :
+							<Pending icon={Truck} label="Uscita Merce"/>}
 						<Pending icon={Boxes} label="Giacenze"/>
 					</Group>
 					<Group title="Custom & Logistics">
@@ -122,6 +125,22 @@ function Workspace ({ user, logout, locked }: { user: Identity; logout: () => vo
 			</aside>
 			<main className={styles.main}>
 				<Routes>
+					{["/ddc", "/ddc/nuova/:id", "/ddc/:id"].map(path => <Route key={path} path={path} element={
+						                                                                                  !directory ?
+							                                                                                  <p>Caricamento…</p> : !directory.dispatchAccess ?
+								                                                                                  <p role="alert">Accesso
+									                                                                                  non
+									                                                                                  consentito.</p> :
+								                                                                                  <DispatchPage
+									                                                                                  key={pathname}
+									                                                                                  fresh={path === "/ddc/nuova/:id"}
+									                                                                                  locked={locked}
+									                                                                                  user={user.username}
+									                                                                                  catalogs={menus.data?.catalogs ?? {}}
+									                                                                                  units={menus.data?.units ?? []}
+									                                                                                  refresh={() => void query.refetch()}/>
+					                                                                                  }/>)}
+
 					<Route path="/approvazioni" element={<Approvals locked={locked} user={user.username}
 					                                                refresh={() => void query.refetch()}/>}/>
 					<Route path="/admin/tabelle"

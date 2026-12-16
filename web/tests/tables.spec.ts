@@ -77,14 +77,14 @@ test("Il menu Tabelle conserva posizione e ricerca quando cambia la lista", asyn
 	await page.goto(base + "/admin/tabelle");
 	const search = page.getByRole("searchbox", { name: "Cerca tabella" });
 	const group = page.getByRole("group", { name: "Elenco tabelle" });
-	await expect(group.getByRole("button")).toHaveCount(18);
+	await expect(group.getByRole("button")).toHaveCount(21);
 	const icons = await group.locator("button > svg:first-child").evaluateAll((nodes) => nodes.map((node) => node.innerHTML));
 	expect(new Set(icons).size).toBe(icons.length);
-	for (const name of ["Materiali SAP", "Tipologie materiale"]) {
+	for (const name of ["Materiali SAP", "Tipologie materiale", "Tipi imballo", "Licenze", "Note Export Controlled"]) {
 		await group.getByRole("button", { name, exact: true }).click();
 		await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
 	}
-	await expect(group.getByRole("button", { name: /Vettori|Ubicazioni|Intrastat|imballo|Export Controlled/ })).toHaveCount(0);
+	await expect(group.getByRole("button", { name: /Vettori|Ubicazioni|Intrastat/ })).toHaveCount(0);
 	await search.fill("t");
 	const heading = page.getByRole("heading", { name: "Tabelle di base" });
 	const headingBox = await heading.boundingBox();

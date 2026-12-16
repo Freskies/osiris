@@ -113,8 +113,9 @@ porto, valuta, proprietario e relativa attenzione. Note, contabilità di testata
 di consegna sono facoltativi.
 
 Per ogni merce completa Identificazione e Dettaglio. Seleziona un programma e una tra commessa e CdC.
-CIG e CUP restano facoltativi. Rispondi a Dangerous e raggi X anche in caso negativo. Con Sì completa il campo
-accanto. Le caselle sono facoltative e richiedono il dettaglio associato solo quando le selezioni.
+CIG e CUP restano facoltativi. Rispondi a Dangerous e raggi X anche in caso negativo. Per la firma indica il peso netto
+pericoloso con Dangerous **Sì** e descrivi il motivo con Sottoponibile a raggi X **No**.
+Le caselle sono facoltative e richiedono il dettaglio associato solo quando le selezioni.
 
 Una risposta HTTP 422 con codice `required_fields` elenca in `fieldErrors` i campi mancanti di tutte le righe.
 L’avviso elenca i codici dei materiali da correggere nell’ordine della pratica. Se manca il codice, indica il numero
@@ -191,8 +192,9 @@ lo stesso elenco del destinatario e salva codice e nome senza cambiare la destin
 Spunta **Export Controlled** per inserire il codice export. Come per il collaudo, seleziona **Classificazione
 sicurezza**, **Refrigerato**, **Sponda idraulica** o **Capex /
 Cespite** per abilitare il campo accanto. Se togli la spunta, il campo si svuota e si disabilita.
-La stessa regola vale per le note di sovrapposizione e Shock Recorder nei colli. Con **No** in Dangerous o
-Sottoponibile a raggi X si svuotano e si disabilitano rispettivamente il peso netto pericoloso e le note raggi X.
+La stessa regola vale per le note di sovrapposizione e Shock Recorder nei colli. Con Dangerous **No** il peso
+netto pericoloso si svuota e si disabilita. Se la merce non è sottoponibile a raggi X, scegli **No** e descrivi
+il motivo nel campo accanto. Passando a **Sì** il campo si svuota e scompare.
 
 In **Dettaglio**, quantità e UM condividono una colonna. Cerca per sigla o nome e conferma per vedere solo la sigla.
 Inserisci il peso netto unitario in kg e il valore unitario nella valuta della testata, di default in euro.
@@ -277,9 +279,14 @@ e [auth_test.go](../../../../api/cmd/osiris/auth_test.go).
 | Definire un campo e il suo gruppo                          | [fields.ts](fields.ts), [DraftFields.tsx](DraftFields.tsx)                                    |
 | Modificare la selezione del destinatario                   | [PartyPicker.tsx](PartyPicker.tsx)                                                            |
 | Cercare progetti, centri o programmi                       | [Accounting.tsx](Accounting.tsx), [CatalogPicker.tsx](../../shared/catalog/CatalogPicker.tsx) |
-| Cambiare le colonne di Merce o Colli                       | [ShipmentLists.tsx](ShipmentLists.tsx)                                                        |
-| Assegnare quantità, calcolare residui e pesi               | [Contents.tsx](Contents.tsx), [DraftFields.tsx](DraftFields.tsx)                              |
+| Cambiare le colonne di Merce                               | [ShipmentLists.tsx](ShipmentLists.tsx)                                                        |
+| Assegnare quantità, calcolare residui e pesi               | [Colli / Imballi](../../shared/packing/README.md)                                             |
 | Aggiungere una sezione o aprire il dettaglio con un errore | [Shipment.tsx](Shipment.tsx)                                                                  |
+
+[Shipment](Shipment.tsx) monta [PackingSection](../../shared/packing/PackingSection.tsx) nella bozza RDS.
+La pagina passa la verifica di ingombro, il catalogo dei tipi e i permessi. L’editor usa `boxesForSave` sia per
+la pratica completa sia per il solo imballaggio. Il riepilogo, i requisiti MEM per il consolidamento e la scelta
+dell’endpoint restano nella RDS.
 
 Merce conserva i filtri sopra il pannello. In **Colli / Imballi** ogni scheda mostra Box ID e, se presente, il
 bollino MEM. Apri la scheda per modificare il collo. L’icona arancione apre la tabella della merce diretta in sola
@@ -303,7 +310,8 @@ salvataggio senza dichiarare impossibile la disposizione.
 
 In **Tipo imballo** cerca per codice o descrizione, anche per gli imballi interni. Il menu usa
 [Tipi imballo](../tables/README.md) e mostra il nome completo. Salva il codice in `boxType`.
-[PackagingIcon](PackagingIcon.tsx) associa la stessa icona al singolare e al plurale nel menu, nel campo
+[PackagingIcon](../../shared/packing/PackagingIcon.tsx) associa la stessa icona al singolare e al plurale nel menu, nel
+campo
 e sulla scheda del collo. Per i tipi aggiunti al catalogo usa un pacco generico.
 In **Identificazione collo**, **Note** usa `boxDescription` per conservare le descrizioni delle bozze esistenti.
 Il server verifica i nuovi codici anche quando salvi solo i colli. Confronta gli ID dei colli per conservare
@@ -363,7 +371,12 @@ non potrai più modificare nemmeno i colli e gli imballi. **Torna alla RDS** o E
 e conserva le modifiche locali senza salvarle.
 
 **Conferma consolidamento** invia anche le modifiche in corso con `consolidate: true`. Il server ricontrolla
-permessi, stato, versione, quantità e MEM nella stessa transazione. La RDS esce dalla Scrivania.
+permessi, stato, versione, quantità e MEM nella stessa transazione. La RDS esce dalle richieste da consolidare.
 Puoi consultarla dalla lista RDS. Il badge **Consolidata** accanto al numero indica lo stato della pratica.
-Tutte le sezioni sono in sola lettura anche per l’Ufficio
-della sede. Il server blocca modifiche ai colli, annullamento e ulteriori consolidamenti.
+Tutte le sezioni sono in sola lettura anche per l’Ufficio della sede. Se la RDS è nazionale e ha colli esterni
+liberi, **Crea DDC** apre [Uscita Merce](../ddc/README.md). La RDS compare nelle uscite da fare delle sedi di
+competenza.
+
+Dopo il consolidamento solo Admin può annullare la RDS e solo finché almeno un collo esterno non è in una DDC
+confermata. Le DDC in bozza vengono annullate nella stessa transazione. Quelle confermate rimangono valide.
+La data di consolidamento rimane nello storico.

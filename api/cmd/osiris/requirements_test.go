@@ -21,13 +21,21 @@ func TestSignatureRequirements(t *testing.T) {
 		Lines: []material{{
 			ID: "one", Code: "A", Description: "Test", MaterialType: "B", PartNumber: "C", SerialNumber: "D",
 			Lot: "E", OriginCode: "IT", Quantity: "1", Unit: "NR", UnitWeight: "1", UnitValue: "1",
-			Dangerous: "No", Xray: "No", accounting: accounting{Program: "P", Project: "A"},
+			Dangerous: "No", Xray: "Sì", accounting: accounting{Program: "P", Project: "A"},
 		}},
 	}
 	if fields := b.requiredFields(true); len(fields) != 0 {
 		t.Fatal(fields)
 	}
 	l := &b.Lines[0]
+	l.Xray = "No"
+	if fields := b.requiredFields(false); len(fields) != 0 {
+		t.Fatal(fields)
+	}
+	if fields := b.requiredFields(true); len(fields) != 1 || fields["lines.one.xrayNotes"] == "" {
+		t.Fatal(fields)
+	}
+	l.XrayNotes = "Sensibile ai raggi X"
 	l.Project, l.CostCenter = "", "C"
 	if fields := b.requiredFields(true); len(fields) != 0 {
 		t.Fatal(fields)
@@ -40,9 +48,9 @@ func TestSignatureRequirements(t *testing.T) {
 			t.Errorf("missing error for %s", key)
 		}
 	}
-	l.Dangerous, l.Xray, l.Cold = "Sì", "Sì", true
+	l.Dangerous, l.Cold = "Sì", true
 	fields = b.requiredFields(true)
-	if fields["lines.one.dangerousWeight"] == "" || fields["lines.one.xrayNotes"] == "" || fields["lines.one.temperature"] == "" {
+	if fields["lines.one.dangerousWeight"] == "" || fields["lines.one.temperature"] == "" {
 		t.Fatal(fields)
 	}
 }

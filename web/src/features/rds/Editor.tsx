@@ -1,3 +1,5 @@
+import { boxesForSave, allocationError, weightError } from "../../shared/packing/model";
+import { editableRow, type Issue } from "../../shared/practice/fieldTypes";
 import layout from "../../shared/practice/Practice.module.css";
 import { Ban, CopyPlus, PackageCheck } from "lucide-react";
 import { useId, useEffect, useState, useRef } from "react";
@@ -11,17 +13,12 @@ import s from "../../App.module.css";
 
 import {
 	assignments,
-	boxWeights,
-	weightError,
 	draftRequirements,
 	measurementErrors,
 	DraftContext,
-	editableRow,
 	serverIssue,
-	type Issue,
 	values,
 	emptyHeader,
-	allocationError,
 	readyToConsolidate,
 	type Values,
 	type RecordData,
@@ -122,7 +119,7 @@ export function Editor ({
 	}, [locked, url, isDirty, record?.version, reset, fresh, packing]);
 
 	const perform = (action: "cancel" | "revise") => handleSubmit(async () => {
-		if (!record?.actions.includes(action) || locked || saving.current) return;
+		if (!record || (!record.actions.includes(action) && !(action === "cancel" && record.canCancelConsolidated)) || locked || saving.current) return;
 		saving.current = true;
 		try {
 			const { data } = await dataProvider.custom!<RecordData>({
@@ -147,7 +144,7 @@ export function Editor ({
 			saving.current = false;
 		}
 	})();
-	const cancellable = record?.actions.includes("cancel");
+	const cancellable = record?.actions.includes("cancel") || record?.canCancelConsolidated;
 	const revisable = record?.actions.includes("revise");
 	const ready = editable && !packing && methods.watch("lines").length > 0 &&
 		methods.watch("approvers").some((row) => !row.separator && (row.username.trim() || (row.role && (row.role !== "urs" || row.sites?.length || row.division))));
@@ -208,12 +205,7 @@ export function Editor ({
 				return;
 			}
 		}
-		const weights = boxWeights(data.lines, data.boxes);
-		const boxes = data.boxes.map((box, index) => ({
-			...editableRow(box),
-			parentId: box.parentId || undefined,
-			...weights[index],
-		}));
+		const boxes = boxesForSave(data);
 		saving.current = true;
 		try {
 			const { data: saved } = await dataProvider.custom!<RecordData>({
@@ -319,7 +311,10 @@ export function Editor ({
 								? "Seleziona il sito per vedere il progressivo"
 								: "Numero provvisorio fino al salvataggio"
 					}
-					actions={(ready || revisable || cancellable || canConsolidate) && <>
+					actions={(record?.canDispatch || ready || revisable || cancellable || canConsolidate) && <>
+						{record?.canDispatch && <button type="button" className={s.primary} disabled={locked || isSubmitting}
+						                                onClick={() => navigate("/ddc/nuova/" + record.id, { state: { from: location.pathname } })}>Crea
+							DDC</button>}
 						{canConsolidate && <button type="button" className={s.primary} disabled={isSubmitting || locked}
 						                           onClick={() => consolidation.current?.showModal()}>
 							<PackageCheck/> Consolida
@@ -384,6 +379,9 @@ export function Editor ({
 									<h2 id={titleId}>Sei sicuro di voler annullare la RdS {record?.number}?</h2>
 									<p>L’annullamento è irreversibile. Le firme e l’eventuale approvazione perderanno
 										validità.</p>
+									{record?.canCancelConsolidated &&
+										<p>Le DDC in bozza saranno annullate. Le DDC confermate resteranno valide. Non potrai più
+											spedire i colli residui.</p>}
 									{isDirty && <p>Perderai anche le modifiche non salvate.</p>}
 									<div>
 										<button type="button" onClick={() => confirmation.current?.close()}>Torna alla RdS
@@ -417,6 +415,7 @@ export function Editor ({
 						user={user}
 						fresh={fresh}
 						editable={!!editable && !packing}
+						packing={packing}
 						busy={isSubmitting}
 						onHeaderChange={(name, value) => {
 							methods.setValue(name, value, { shouldDirty: true });

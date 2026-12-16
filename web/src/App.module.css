@@ -389,6 +389,7 @@ thead th {
 	color: #814900;
 }
 
+.badge[data-status="Confermata"],
 .badge[data-status="Autorizzata"] {
 	background: #dcf6e8;
 	color: #11603f;

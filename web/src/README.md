@@ -1,5 +1,8 @@
 # Come costruire una schermata di Osiris
 
+Prima di progettare una schermata leggi le [regole di interfaccia e riuso](SCHERMATE.md).
+Per **Colli / Imballi** usa [PackingSection](shared/packing/README.md) in RDS, Entrata Merce e Uscita Merce.
+
 [App.tsx](App.tsx) collega sessione, menu, percorsi e dati iniziali. Ogni cartella in `features` contiene una funzione
 dell’applicazione. In `shared` vivono le interazioni che devono restare uguali in tutte le schermate.
 
@@ -19,6 +22,8 @@ flowchart TD
 ```
 
 ## Da dove partire
+
+Per creare e confermare una DDC da una RDS consolidata vedi [Uscita Merce](features/ddc/README.md).
 
 | Obiettivo                               | Guida                                           | Esempio                                                                              |
 |-----------------------------------------|-------------------------------------------------|--------------------------------------------------------------------------------------|

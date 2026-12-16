@@ -94,3 +94,14 @@ accessibile del campo. Un messaggio diverso o un nuovo tentativo di salvataggio 
 Vedi [Editor RDS](../../features/rds/Editor.tsx) e [composizione delle sezioni](../../features/rds/Shipment.tsx). Prima
 di aggiungere una pratica verifica salvataggio dall’ultimo campo attivo, riapertura dall’URL, cambio scheda e modifica
 concorrente.
+
+## Campi e sezioni condivise
+
+[Fields](Fields.tsx) usa lo stesso FormProvider della pagina. Passa a `BasicField` il percorso del campo,
+etichetta, tipo, eventuale unità e gli insiemi `missing` e `pending` con i percorsi completi. `issue` collega
+il messaggio al controllo. Per una spunta o scelta che abilita un dettaglio usa `PairedField` con `detailName`
+e la definizione del dettaglio. Togliendo la spunta o scegliendo No si cancella il valore associato.
+Con `showDetailFor` il dettaglio compare solo per il codice indicato e si svuota scegliendo un altro valore.
+[Fields.module.css](Fields.module.css) definisce la griglia, le coppie, le misure e lo [storico](Audit.tsx).
+Per orari locali usa il tipo `time` di `BasicField`, come in Ora ritiro della [DDC](../../features/ddc/README.md).
+Usa [PackingSection](../packing/README.md) per la gestione completa degli imballi.

@@ -93,31 +93,9 @@ export const lineFields = {
 		dangerous: ["Dangerous", "choice"],
 		dangerousWeight: ["Peso netto pericoloso", "decimal", "kg"],
 		xray: ["Sottoponibile a raggi X", "choice"],
-		xrayNotes: ["Note raggi X", "text"],
+		xrayNotes: ["Descrizione impedimento raggi X", "text"],
 	},
 	"Beni aziendali": { asset: ["Capex / Cespite", "check"], capex: ["Codice CAPEX", "text"] },
-} as const;
-export const boxFields = {
-	"Identificazione collo": {
-		mem: ["Bollini MEM", "text"],
-		boxType: ["Tipo imballo", "packaging"],
-		boxId: ["Box ID", "text"],
-		boxDescription: ["Note", "area"],
-	},
-	"Dimensioni e pesi": {
-		length: ["Lunghezza", "decimal", "cm"],
-		width: ["Larghezza", "decimal", "cm"],
-		height: ["Altezza", "decimal", "cm"],
-		tare: ["Tara", "decimal", "kg"],
-		net: ["Peso netto", "decimal", "kg"],
-		gross: ["Peso lordo", "decimal", "kg"],
-	},
-	Movimentazione: {
-		stackable: ["Colli sovrapponibili", "check"],
-		stackNotes: ["Note sovrapposizione", "text"],
-		shock: ["Shock Recorder", "check"],
-		shockNotes: ["Note Shock Recorder", "text"],
-	},
 } as const;
 export const approverFields = {
 	Approvazione: {

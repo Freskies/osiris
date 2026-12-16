@@ -2,18 +2,16 @@ import { TradeCompliance } from "./TradeCompliance";
 import { Approvers } from "./Approvers";
 import { PracticeLayout } from "../../shared/practice/PracticeLayout";
 import { useColumnFilters } from "../../shared/list/useColumnFilters";
-import { Materials, Packages } from "./ShipmentLists";
-import { Contents } from "./Contents";
+import { Materials } from "./ShipmentLists";
+import { PackingSection, type BoxGeometry } from "../../shared/packing/PackingSection";
+import { allocationError, weightError } from "../../shared/packing/model";
+import { display, product, total } from "../../shared/decimal";
+import { Audit } from "../../shared/practice/Audit";
 import { dataProvider } from "../../dataProvider";
-import { useEffect, useContext, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useLayoutEffect, useRef, useState } from "react";
 import { useFieldArray, useFormContext } from "react-hook-form";
 import { ArrowLeft, Plus, Trash2 } from "lucide-react";
 import {
-	allocationError,
-	weightError,
-	Audit,
-	defaults,
-	display,
 	DraftContext,
 	emptyLine,
 	GroupsForm,
@@ -21,30 +19,17 @@ import {
 	measurementErrors,
 	MissingContext,
 	missingFields,
-	product,
 	type RecordData,
-	total,
 	type Values,
 } from "./DraftFields";
-import { additionalFields, boxFields, lineFields, shipmentFields } from "./fields";
+import { additionalFields, lineFields, shipmentFields } from "./fields";
 import type { Site } from "./types";
 import { Accounting, accountingDefaults } from "./Accounting";
 import { CatalogPicker } from "../../shared/catalog/CatalogPicker";
 import app from "../../App.module.css";
-import s from "./Shipment.module.css";
+import s from "../../shared/practice/Fields.module.css";
 
-function geometry (boxes: Values["boxes"]) {
-	return boxes.map(({ id, boxId, parentId, length, width, height }) => ({
-		id,
-		boxId,
-		parentId,
-		length,
-		width,
-		height
-	}));
-}
-
-async function checkFit (boxes: ReturnType<typeof geometry>) {
+async function checkFit (boxes: BoxGeometry) {
 	try {
 		const { data } = await dataProvider.custom!<{ message: string }>({
 			url: "/api/rds/boxes/fit",
@@ -65,6 +50,7 @@ export function Shipment ({
 	                          user,
 	                          fresh,
 	                          editable,
+	                          packing = false,
 	                          busy,
 	                          onHeaderChange,
 	                       }: {
@@ -74,21 +60,19 @@ export function Shipment ({
 	user: string;
 	fresh: boolean;
 	editable: boolean;
+	packing?: boolean;
 	busy: boolean;
 	onHeaderChange: (name: "siteId" | "reason", value: string) => void;
 }) {
 	const {
 		register,
-		getValues,
 		watch,
 		control,
-		setValue,
 		formState: { isDirty },
 	} = useFormContext<Values>();
 	const data = watch();
 	const { lines, boxes, approvers } = data;
 	const materials = useFieldArray({ control, name: "lines", keyName: "key" });
-	const parcels = useFieldArray({ control, name: "boxes", keyName: "key" });
 	const lineFilters = useColumnFilters();
 	type Section = "header" | "lines" | "boxes" | "attachments" | "trade" | "approvers";
 	const [tab, select] = useState<Section>("header");
@@ -101,13 +85,9 @@ export function Shipment ({
 	const { catalogs, issue, focus, required } = useContext(DraftContext);
 	const missing = missingFields(data, Object.keys(required ?? {}));
 	const states = fieldStates(data, editable, missing);
-	const canEditBoxes = editable || record?.actions.includes("pack");
+	const canEditBoxes = editable || packing;
 	const measurements = canEditBoxes ? measurementErrors(data, !editable) : [];
-	if (canEditBoxes && sites.some((site) => site.id === data.siteId && site.canPack)) {
-		boxes.forEach((box, index) => {
-			if (!box.mem?.trim()) states.pending.add("boxes." + index + ".mem");
-		});
-	}
+	const canEditMem = sites.some((site) => site.id === data.siteId && site.canPack);
 	if (fresh && boxes.some((box) => box.mem) && !allowed.some((site) => site.id === data.siteId && site.canPack)) {
 		states.missing.add("siteId");
 	}
@@ -132,8 +112,7 @@ export function Shipment ({
 		});
 		return () => cancelAnimationFrame(timer);
 	}, [focus, required]);
-	const canEditSection = editable || (tab === "boxes" && canEditBoxes);
-	const disabled = !canEditSection || busy;
+	const disabled = !editable || busy;
 
 	function switchTab (section: Section) {
 		select(section);
@@ -146,118 +125,8 @@ export function Shipment ({
 		open(lines.length);
 	}
 
-	function addBox () {
-		parcels.append({
-			...defaults(boxFields),
-			id: crypto.randomUUID(),
-			parentId: "",
-			contents: {}
-		}, { shouldFocus: false });
-		select("boxes");
-		open(boxes.length);
-	}
-
 	const [fitError, setFitError] = useState("");
-	const [checking, setChecking] = useState(false);
-	const fitRequest = useRef(0);
-	const dimensions = JSON.stringify(geometry(boxes));
-	useEffect(() => {
-		setFitError("");
-		if (tab !== "boxes" || !canEditSection) return;
-		const snapshot: ReturnType<typeof geometry> = JSON.parse(dimensions);
-		if (!snapshot.some((b) => b.parentId)) return;
-		const request = ++fitRequest.current;
-		const timer = setTimeout(async () => {
-			const message = await checkFit(snapshot);
-			if (request === fitRequest.current) setFitError(message);
-		}, 200);
-		return () => {
-			fitRequest.current++;
-			clearTimeout(timer);
-		};
-	}, [dimensions, tab, detail, canEditSection]);
-
-	async function moveBox (id: string, parentId: string) {
-		if (disabled || checking || id === parentId) return;
-		const source = boxes.find((box) => box.id === id);
-		if (!source || (parentId && !boxes.some((box) => box.id === parentId))) return;
-		const descendants = new Set<string>([id]);
-		let changed = true;
-		while (changed) {
-			changed = false;
-			for (const box of boxes) {
-				if (box.parentId && descendants.has(box.parentId) && !descendants.has(box.id)) {
-					descendants.add(box.id);
-					changed = true;
-				}
-			}
-		}
-		if (parentId && descendants.has(parentId)) return;
-		const index = boxes.indexOf(source);
-		fitRequest.current++;
-		setFitError("");
-		if (parentId) {
-			setChecking(true);
-			const proposed = geometry(boxes);
-			proposed[index].parentId = parentId;
-			const message = await checkFit(proposed);
-			setChecking(false);
-			if (getValues("boxes")[index]?.id !== id || dimensions !== JSON.stringify(geometry(getValues("boxes")))) return;
-			if (message) {
-				setFitError(message);
-				return;
-			}
-		}
-		setValue(`boxes.${index}.parentId`, parentId, { shouldDirty: true });
-	}
-
-	function removeBox (index: number) {
-		const box = boxes[index];
-		if (!box) return;
-		// Keep child containers and their contents reachable after the parent is removed.
-		setValue("boxes", boxes.flatMap((candidate) => {
-			if (candidate.id === box.id) return [];
-			return [candidate.parentId === box.id ? { ...candidate, parentId: box.parentId ?? "" } : candidate];
-		}), { shouldDirty: true });
-		open(null);
-	}
-
 	const line = tab === "lines" && detail !== null ? lines[detail] : undefined;
-	const box = tab === "boxes" && detail !== null ? boxes[detail] : undefined;
-
-	function toolbar (manage?: React.ReactNode) {
-		if (detail === null) return null;
-		return (<div className={box ? s.boxToolbar : s.summary}>
-			<button type="button" onClick={() => open(null)}>
-				<ArrowLeft/>
-				Torna alla lista
-			</button>
-			{manage}
-			{canEditSection && (
-				<button
-					type="button"
-					disabled={busy || assigned}
-					onClick={() => {
-						if (
-							window.confirm(
-								line
-									? "Eliminare il materiale?"
-									: "Eliminare il collo? Le quantità assegnate torneranno disponibili e gli imballi figli resteranno nel suo contenitore padre.",
-							)
-						) {
-							if (line) materials.remove(detail);
-							else removeBox(detail);
-							if (line) open(null);
-						}
-					}}
-				>
-					<Trash2/>
-					Elimina
-				</button>
-			)}
-		</div>);
-	}
-
 	const assigned = line && boxes.some((b) => !!b.contents[line.id]);
 	const allocation = allocationError(data);
 	if (allocation) states.missing.add(allocation.name);
@@ -370,49 +239,38 @@ export function Shipment ({
 						<GroupsForm groups={additionalFields} sites={sites}/>
 					</fieldset>
 				)}
-				{(tab === "lines" || tab === "boxes") && !line && !box && (
-					<>
-						<div className={s.summary}>
-							<h2>{tab === "lines" ? "Materiali" : "Colli e imballi"}</h2>
-							{canEditSection && (
-								<button
-									type="button"
-									className={app.outline}
-									disabled={busy}
-									onClick={tab === "lines" ? addLine : addBox}
-								>
-									<Plus/>
-									{tab === "lines" ? "Aggiungi merce" : "Aggiungi collo"}
-								</button>
-							)}
-						</div>
-						{tab === "lines" ? (
-							<Materials lines={lines} boxes={boxes} filters={lineFilters} open={open}/>
-						) : (
-							<Packages lines={lines} boxes={boxes} open={open}
-							          move={canEditSection ? moveBox : undefined} disabled={busy || checking}/>
-						)}
-					</>
-				)}
-				{detail !== null && (line || box) && (
-					<>
-						{box ? <Contents index={detail} disabled={disabled} toolbar={toolbar}/> : toolbar()}
-						{assigned && <p>Per eliminare la riga, dissocia prima la merce dai colli.</p>}
-						<fieldset className={s.section} disabled={disabled}>
-							<legend>{line ? "Dettaglio materiale" : "Dettaglio collo"}</legend>
-							<GroupsForm
-								sites={sites}
-								groups={line ? lineFields : boxFields}
-								prefix={(line ? "lines." : "boxes.") + detail + "."}
-								index={line ? undefined : detail}
-							/>
-							{line && <Accounting index={detail}/>}
-						</fieldset>
-						{(!line || line.createdAt) && <Audit data={line || box}/>}
-					</>
-				)}
+				{tab === "boxes" && <PackingSection detail={detail} open={open} editable={canEditBoxes}
+				                                    canEditMem={canEditMem} busy={busy} packaging={catalogs.packaging ?? []}
+				                                    missing={states.missing} issue={issue} checkFit={checkFit}
+				                                    setFitError={setFitError}/>}
+				{tab === "lines" && !line && <>
+					<div className={s.summary}>
+						<h2>Materiali</h2>
+						{editable && <button type="button" className={app.outline} disabled={busy} onClick={addLine}>
+							<Plus/> Aggiungi merce
+						</button>}
+					</div>
+					<Materials lines={lines} boxes={boxes} filters={lineFilters} open={open}/>
+				</>}
+				{detail !== null && line && <>
+					<div className={s.summary}>
+						<button type="button" onClick={() => open(null)}><ArrowLeft/>Torna alla lista</button>
+						{editable && <button type="button" disabled={busy || assigned} onClick={() => {
+							if (!window.confirm("Eliminare il materiale?")) return;
+							materials.remove(detail);
+							open(null);
+						}}><Trash2/>Elimina</button>}
+					</div>
+					{assigned && <p>Per eliminare la riga, dissocia prima la merce dai colli.</p>}
+					<fieldset className={s.section} disabled={disabled}>
+						<legend>Dettaglio materiale</legend>
+						<GroupsForm sites={sites} groups={lineFields} prefix={"lines." + detail + "."}/>
+						<Accounting index={detail}/>
+					</fieldset>
+					{line.createdAt && <Audit data={line}/>}
+				</>}
 				{tab === "trade" && <TradeCompliance data={data} disabled={disabled}/>}
-				{tab === "approvers" && <Approvers sites={sites} editable={!!canEditSection} busy={busy} record={record}/>}
+				{tab === "approvers" && <Approvers sites={sites} editable={editable} busy={busy} record={record}/>}
 			</MissingContext.Provider>
 		</PracticeLayout>
 	);

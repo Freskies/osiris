@@ -8,8 +8,8 @@ Keep operator-facing labels and errors in Italian.
 - [Operating workflows](../project_structure.md) define business behavior and legacy
 	fields. [Frontend README](../../web/README.md) defines frontend architecture and interaction
 	safeguards. [Repository README](../../README.md) defines local setup and commands.
-- [Navigable mockup](../Osiris%20mockup.pdf) supplies the visual reference. Representative PDF pages are indexed below.
-	Many pages represent alternate selections, list states, and admin interactions.
+- Use the [screen and reuse guidelines](../../web/src/SCHERMATE.md) and current shared components for UI decisions.
+	The original mockup was retired. All PDF page references below are historical context only.
 - The current repo has a Vite/Refine shell and admin UI, a Go service with auth and user/group code, and Goose
 	migrations `00001_login.sql` and `00002_user_groups.sql`. Playwright is a web dev dependency. Confirm the baseline at
 	kickoff and reuse the working auth and admin code.

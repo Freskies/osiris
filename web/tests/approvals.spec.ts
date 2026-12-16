@@ -44,7 +44,7 @@ test("gruppi di firma, rifiuto, nuova bozza e annullamento dopo la firma", async
 	}
 	await first("Paese di origine");
 	for (const name of ["Dangerous", "Sottoponibile a raggi X"]) {
-		await field(name).fill("No");
+		await field(name).fill(name === "Dangerous" ? "No" : "Sì");
 		await field(name).press("Enter");
 	}
 	await selectDraftMaterial(page, "RDS01");

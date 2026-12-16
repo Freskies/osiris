@@ -401,7 +401,7 @@ func TestDatabaseLogin(t *testing.T) {
 			"program":"test-q",
 			"costCenter":"A",
 			"dangerous":"No",
-			"xray":"No"}],`
+			"xray":"Sì"}],`
 		t.Run("approver directory", func(t *testing.T) {
 			const path = "/api/rds/approvers"
 			request("GET", path, "", nil, 401)

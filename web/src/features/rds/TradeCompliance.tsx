@@ -3,7 +3,7 @@ import { useFormContext } from "react-hook-form";
 import { CatalogPicker } from "../../shared/catalog/CatalogPicker";
 import { DraftContext, type Values } from "./DraftFields";
 import { lineFields } from "./fields";
-import s from "./Shipment.module.css";
+import s from "../../shared/practice/Fields.module.css";
 
 export function TradeCompliance ({ data, disabled }: { data: Values; disabled: boolean }) {
 	const { register, setValue } = useFormContext<Values>();

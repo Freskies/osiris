@@ -1,18 +1,20 @@
-import { useContext, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useFormContext } from "react-hook-form";
-import { numberOf } from "../../shared/decimal";
-import { ListView } from "../../shared/list/ListView";
-import { contentWeight, DraftContext, display, packed, product, quantityLabel, type Values } from "./DraftFields";
+import { ListView } from "../list/ListView";
+import { contentWeight, packed, type PackingDraft } from "./model";
+import type { Issue } from "../practice/fieldTypes";
+import { numberOf, display, product, quantityLabel } from "../decimal";
 import app from "../../App.module.css";
-import s from "./Shipment.module.css";
+import fields from "../practice/Fields.module.css";
+import s from "./Packing.module.css";
 
-export function Contents ({ index, disabled, toolbar }: {
+export function Contents ({ index, disabled, toolbar, issue }: {
 	index: number;
+	issue?: Issue;
 	disabled: boolean;
 	toolbar?: (manage: React.ReactNode) => React.ReactNode;
 }) {
-	const { issue } = useContext(DraftContext);
-	const { watch, setValue } = useFormContext<Values>();
+	const { watch, setValue } = useFormContext<PackingDraft>();
 	const { lines, boxes } = watch();
 	const box = boxes[index];
 	const dialog = useRef<HTMLDialogElement>(null);
@@ -123,7 +125,7 @@ export function Contents ({ index, disabled, toolbar }: {
 		{toolbar(<button type="button" className={app.outline} disabled={disabled || !lines.length} onClick={begin}>
 			Gestisci merce
 		</button>)}
-		<fieldset className={s.section + " " + s.contents}>
+		<fieldset className={fields.section + " " + fields.divided + " " + s.contents}>
 			<legend>Contenuto</legend>
 			{table}
 		</fieldset>
@@ -194,7 +196,7 @@ export function Contents ({ index, disabled, toolbar }: {
 					},
 				]}
 			/>
-			<div className={s.summary}>
+			<div className={fields.summary}>
 				<span>Peso del contenuto <strong>{quantityLabel(display(weight), "kg")}</strong></span>
 				<div className={s.contentsActions}>
 					<button type="button" onClick={requestClose}>Annulla</button>
@@ -203,8 +205,9 @@ export function Contents ({ index, disabled, toolbar }: {
 					</button>
 				</div>
 			</div>
-			{invalid && <p className={s.fieldError} role="alert">{invalid.title}: inserisci una quantità positiva entro il
-				disponibile.</p>}
+			{invalid &&
+				<p className={fields.fieldError} role="alert">{invalid.title}: inserisci una quantità positiva entro il
+					disponibile.</p>}
 		</dialog>}
 		<dialog ref={leave} className={s.contentsDialog} aria-labelledby="save-contents-title" onKeyDown={saveShortcut}>
 			<h2 id="save-contents-title">Salvare le modifiche al contenuto nella bozza?</h2>

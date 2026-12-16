@@ -14,11 +14,15 @@
 	vede le richieste autorizzate delle proprie sedi finché restano da consolidare.
 	Le RDS consolidate restano consultabili nella lista RDS. `GET /api/desk` applica le stesse condizioni
 	del contatore. I filtri agiscono in locale. L’agenda segue la categoria scelta senza applicare i filtri di colonna.
+- **Uscite merce da fare** e **Le mie DDC in bozza** usano la [lista DDC](../ddc/README.md).
+	`GET /api/ddc?desk=true` seleziona le sedi URS di competenza. Ogni RDS nazionale consolidata con colli
+	liberi conta una volta, ogni bozza conta solo per il creatore. `dispatchCount` aggiunge entrambe al badge.
 - In `/rds` sono visibili le RdS consentite dai [ruoli](../../../../documentation/implementation/RUOLI.md), anche in
 	assistenza. `POST /api/rds/query` riceve ricerca e offset
 	nell’URL e i filtri nel corpo. PostgreSQL applica i permessi e i filtri prima di restituire il totale e fino a 25
 	righe ordinate per ultima modifica e ID. [ListView](../../shared/list/README.md) carica altri blocchi scorrendo.
-	Con `distinct` il server calcola le opzioni della colonna anche per le righe ancora da scaricare.
+	Accanto al titolo compare il totale restituito dal server per la ricerca e i filtri attivi, comprese le RDS
+	ancora da caricare. Con `distinct` il server calcola le opzioni della colonna anche per le righe ancora da scaricare.
 
 Quando apri una RdS dalla tabella o tramite agenda, la freccia e il tasto Indietro del browser ripristinano
 il blocco di partenza. La Scrivania registra la categoria nella voce corrente della cronologia con `replace`,
@@ -31,7 +35,8 @@ richieste rifiutate e richieste da consolidare. `approvalCount` aggiunge le RdS 
 
 Il conteggio `approvalCount` collega la Scrivania alle [approvazioni](../rds/README.md#approvazioni).
 Conta ogni RdS una sola volta. Al proprio turno una nomina personale appare sempre, anche senza ruoli.
-Per le firme URS serve la competenza in almeno una delle sedi richieste. Anche il consolidamento compare solo nelle sedi di competenza. In Approvazioni restano le firme in assistenza.
+Per le firme URS serve la competenza in almeno una delle sedi richieste. Anche il consolidamento compare solo nelle sedi
+di competenza. In Approvazioni restano le firme in assistenza.
 
 Per modificare la visualizzazione di Consegna cambia `render`. Mantieni in `value` la data civile per i confronti. Il
 collegamento alla pratica usa `self` restituito dall’API. Il comando **Nuova RDS** appare solo nella lista

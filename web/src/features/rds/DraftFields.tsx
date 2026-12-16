@@ -1,9 +1,17 @@
-import { numberOf } from "../../shared/decimal";
-import { PackagingIcon } from "./PackagingIcon";
+import { numberOf, display, product } from "../../shared/decimal";
+import { type Box, dimensionErrors, normalizeBoxes, packed } from "../../shared/packing/model";
+import {
+	type Groups,
+	type Fields,
+	type Merge,
+	type AuditData,
+	type Issue,
+	defaults
+} from "../../shared/practice/fieldTypes";
+import { BasicField, PairedField, Measure } from "../../shared/practice/Fields";
 import { createContext, useContext } from "react";
-import Big from "big.js";
 import { useFormContext, type FieldPath } from "react-hook-form";
-import { headerFields, commonFields, lineFields, boxFields, approverFields } from "./fields";
+import { headerFields, commonFields, lineFields, approverFields } from "./fields";
 import type { Catalogs, Row, Site, Unit } from "./types";
 import { PartyPicker, type PartyField } from "./PartyPicker";
 import type { CountryCode } from "libphonenumber-js/max";
@@ -11,26 +19,9 @@ import { contactErrors, phoneFields } from "./contacts";
 import { MaterialPicker } from "./MaterialPicker";
 import { CountryField, PhoneField } from "./RecipientFields";
 import { CatalogPicker, type Entry } from "../../shared/catalog/CatalogPicker";
-import s from "./Shipment.module.css";
+import s from "../../shared/practice/Fields.module.css";
 
-type Groups = Record<string, Record<string, readonly [string, string, string?]>>;
-type Fields<T extends Groups> = {
-	[Section in keyof T]: { [K in keyof T[Section]]: T[Section][K][1] extends "check" ? boolean : string };
-}[keyof T];
-type Merge<T> = (T extends unknown ? (value: T) => void : never) extends (value: infer R) => void ? R : never;
-type AuditData = {
-	inherited?: boolean;
-	createdAt?: string;
-	createdBy?: string;
-	updatedAt?: string;
-	updatedBy?: string;
-};
 type Line = Merge<Fields<typeof lineFields>> & Fields<typeof commonFields> & AuditData & { id: string };
-type Box = Merge<Fields<typeof boxFields>> & AuditData & {
-	id: string;
-	parentId?: string;
-	contents: Record<string, string>;
-};
 export type Values = Merge<Fields<typeof headerFields>> &
 	Fields<typeof commonFields> & {
 	license: string;
@@ -57,6 +48,8 @@ export type Values = Merge<Fields<typeof headerFields>> &
 export type Approver = Fields<typeof approverFields> & { sequence?: string; separator?: boolean; sites?: string[] };
 export type RecordData = Values & Row & AuditData & {
 	consolidatedAt?: string | null;
+	canDispatch?: boolean;
+	canCancelConsolidated?: boolean;
 	decisions?: Record<number, { signer: string; reason?: string }>;
 };
 
@@ -74,14 +67,6 @@ export function assignments (rows: Approver[]) {
 		start = false;
 		return [{ username, role, division, sites, sequence: String(stage) }];
 	});
-}
-
-export function defaults<T extends Groups> (groups: T) {
-	return Object.fromEntries(
-		Object.values(groups).flatMap((group) =>
-			Object.entries(group).map(([name, [, type]]) => [name, type === "check" ? false : ""]),
-		),
-	) as Merge<Fields<T>>;
 }
 
 // Keep retired fields on existing drafts when submitting the full body.
@@ -107,12 +92,6 @@ export const emptyHeader = {
 };
 export const emptyLine = { ...defaults({ ...lineFields, ...commonFields }), unit: "NR" };
 
-export function editableRow<T extends AuditData> (row: T) {
-	const { createdAt, createdBy, updatedAt, updatedBy, inherited, ...fields } = row;
-	return fields;
-}
-
-export type Issue = { name: string; message: string };
 export const DraftContext = createContext<{
 	catalogs: Catalogs;
 	units: Unit[];
@@ -140,7 +119,7 @@ export function missingFields (data: Values, paths: string[]) {
 		const parent = detailParents.get(key);
 		if (parent) {
 			const enabled = line[parent as keyof typeof line];
-			if (!enabled || enabled === "No") continue;
+			if (parent === "xray" ? enabled !== "No" : !enabled || enabled === "No") continue;
 		}
 		const field = key === "origin" ? "originCode" : key as keyof Line;
 		const value = String(line[field] ?? "").trim();
@@ -183,24 +162,18 @@ export function measurementErrors ({ lines, boxes }: Values, packing: boolean) {
 				if (!value) continue;
 				const number = numberOf(value);
 				const name = "lines." + i + "." + key;
-				if (!number) errors.push({ name, message: "Merce " + (i + 1) + " · Inserisci un numero, ad esempio 2,5." });
+				const label = key === "dangerousWeight" ? lineFields["Specifiche trasporto"][key][0] : lineFields.Dettaglio[key][0];
+				if (!number) errors.push({
+					name,
+					message: "Merce " + (i + 1) + " · " + label + " · Inserisci un numero, ad esempio 2,5."
+				});
 				else if (key === "unitWeight" && number.lt(0)) {
 					errors.push({ name, message: "Merce " + (i + 1) + " · Il peso unitario non può essere negativo." });
 				}
 			}
 		}
 	}
-	const parents = new Set(boxes.map((box) => box.parentId));
-	for (const [i, box] of boxes.entries()) {
-		for (const key of ["length", "width", "height"] as const) {
-			if (!box[key] && !box.parentId && !parents.has(box.id)) continue;
-			if (!numberOf(box[key])?.gt(0)) errors.push({
-				name: "boxes." + i + "." + key,
-				message: boxTitle(box, i) + " · " + boxFields["Dimensioni e pesi"][key][0] + " mancante o non positiva.",
-			});
-		}
-	}
-	return errors;
+	return errors.concat(dimensionErrors(boxes));
 }
 
 export function fieldStates (data: Values, editable: boolean, reported: Set<string>) {
@@ -221,10 +194,6 @@ export function fieldStates (data: Values, editable: boolean, reported: Set<stri
 }
 
 export const MissingContext = createContext({ missing: new Set<string>(), pending: new Set<string>() });
-
-export function quantityLabel (value: string, unit: string) {
-	return !value || value === "—" ? "—" : !unit || unit === "NR" ? value : value + " " + unit;
-}
 
 export function serverIssue (data: Values, fields?: Record<string, string>): Issue | undefined {
 	if (!fields) return;
@@ -268,49 +237,11 @@ export function values (row: RecordData): Values {
 		siteId: row.siteId,
 		lines: row.lines.map((line) => ({ ...emptyLine, ...line })),
 		// Drafts saved before nested containers are root-level boxes.
-		boxes: (row.boxes ?? []).map((box) => ({ ...box, parentId: box.parentId ?? "", contents: box.contents ?? {} })),
+		boxes: normalizeBoxes(row.boxes),
 		approvers: (row.approvers ?? []).flatMap((person, i, rows) =>
 			i && person.sequence !== rows[i - 1].sequence ? [separator, person] : [person],
 		),
 	};
-}
-
-export function Audit ({ data }: { data?: AuditData }) {
-	if (!data?.createdAt) return null;
-	const format = (date?: string) => (date ? new Date(date).toLocaleString("it-IT") : "—");
-	return (
-		<section className={s.audit}>
-			<h3>Ultima modifica</h3>
-			<dl>
-				{Object.entries({
-					"Inserito il": format(data?.createdAt),
-					"Inserito da": data?.createdBy,
-					"Modificato il": format(data?.updatedAt),
-					"Modificato da": data?.updatedBy,
-				}).map(([label, value]) => (
-					<div key={label}>
-						<dt>{label}</dt>
-						<dd>{value || "—"}</dd>
-					</div>
-				))}
-			</dl>
-			{data.inherited && (
-				<small>
-					Storico incompleto. I dati mancanti derivano dalla pratica, con la prima data disponibile.
-				</small>
-			)}
-		</section>
-	);
-}
-
-function Measure ({ unit, children }: { unit?: string; children: React.ReactNode }) {
-	if (!unit) return children;
-	return (
-		<span className={s.measure}>
-			{children}
-			<span aria-hidden="true">{unit}</span>
-		</span>
-	);
 }
 
 function MaterialDetail ({ path }: { path: `lines.${number}` }) {
@@ -384,8 +315,6 @@ const pairedFields: Record<string, string> = {
 	dangerous: "dangerousWeight",
 	xray: "xrayNotes",
 	asset: "capex",
-	stackable: "stackNotes",
-	shock: "shockNotes",
 };
 
 const detailParents = new Map(Object.entries(pairedFields).map(([field, detail]) => [detail, field]));
@@ -394,34 +323,24 @@ export function GroupsForm ({
 	                            groups,
 	                            prefix = "",
 	                            sites = [],
-	                            index,
 	                         }: {
 	groups: Groups;
 	prefix?: string;
 	sites?: Site[];
-	index?: number;
 }) {
 	const { missing, pending } = useContext(MissingContext);
-	const { catalogs, issue: savedIssue } = useContext(DraftContext);
-	const { register, watch, setValue } = useFormContext<Values>();
+	const { catalogs, issue } = useContext(DraftContext);
+	const { watch, setValue } = useFormContext<Values>();
 	const options: Record<string, Entry[]> = {
 		incoterms: (catalogs.incoterms ?? []).map(({ code, name }) => ({ code, description: name })),
 		currency: (catalogs.currencies ?? []).map(({ code, name }) => ({ code, description: name })),
 		porto: (catalogs.porto ?? []).map(({ code, name }) => ({ code, label: name })),
-		packaging: (catalogs.packaging ?? []).map(({ code, name }) => ({
-			code, label: name, icon: <PackagingIcon code={code}/>,
-		})),
 		kind: (catalogs.kinds ?? []).map(({ code, name }) => ({ code, label: name })),
 		choice: (catalogs.choices ?? []).map(({ code, name }) => ({ code, label: name })),
 		materialType: (catalogs.materialTypes ?? []).map(({ code, name }) => ({ code, description: name })),
 		site: sites.map((site) => ({ code: site.id, label: site.name, keywords: site.code })),
 	};
 	const errors = groups.Destinatario || groups["Custom Broker"] ? contactErrors(watch()) : undefined;
-	const boxes = watch("boxes");
-	const weights = index === undefined ? undefined : boxWeights(watch("lines"), boxes)[index];
-	const issue = (index !== undefined && weights ? weightIssue(boxes[index], weights.net, index) : undefined) ?? savedIssue;
-	const siteId = watch("siteId");
-	const canPack = sites.some((site) => site.id === siteId && site.canPack);
 	return (
 		<>
 			{Object.entries(groups).map(([title, group]) => (
@@ -456,56 +375,10 @@ export function GroupsForm ({
 							}
 							const detail = pairedFields[key];
 							if (detail) {
-								const detailName = (prefix + detail) as FieldPath<Values>;
-								const [hint, kind, detailUnit] = group[detail];
-								const invalid = issue?.name === detailName;
-								const value = watch(name);
-								const clearDetail = () => setValue(detailName, "", { shouldDirty: true });
-								return (
-									<div key={name} className={s.pairedRow} role="group" aria-label={label + " e " + hint}>
-										{type === "check" ? (
-											<label className={s.check}>
-												<input
-													type="checkbox"
-													{...register(name, {
-														onChange: (event) => {
-															if (!event.target.checked) clearDetail();
-														},
-													})}
-												/>
-												{label}
-											</label>
-										) : (
-											<CatalogPicker
-												name={name}
-												label={label}
-												invalid={missing.has(name) || issue?.name === name}
-												pending={pending.has(name)}
-												placeholder="Seleziona"
-												entries={options.choice}
-												value={String(value || "")}
-												onSelect={(code) => {
-													setValue(name, code, { shouldDirty: true });
-													if (code === "No") clearDetail();
-												}}
-											/>
-										)}
-										<Measure unit={detailUnit}>
-											<input
-												type="text"
-												{...register(detailName)}
-												disabled={type === "check" ? !value : value === "No"}
-												aria-label={hint}
-												data-pending={pending.has(detailName) || undefined}
-												placeholder={hint}
-												inputMode={kind === "decimal" ? "decimal" : undefined}
-												aria-invalid={missing.has(detailName) || invalid || undefined}
-												aria-describedby={invalid ? "field-error" : undefined}
-											/>
-										</Measure>
-										{invalid && <span className={s.fieldError} id="field-error">{issue.message}</span>}
-									</div>
-								);
+								return <PairedField key={name} name={name} label={label} type={type}
+								                    showDetailFor={key === "xray" ? "No" : undefined}
+								                    detailName={prefix + detail} detail={group[detail]} choices={options.choice}
+								                    missing={missing} pending={pending} issue={issue}/>;
 							}
 							if (type === "party") {
 								return <PartyPicker invalid={missing.has(name) || issue?.name === name} key={key}
@@ -516,14 +389,13 @@ export function GroupsForm ({
 							if (key === "phone") return <PhoneField key={key} error={errors?.phone || ""}/>;
 							const error = errors?.[key as keyof ReturnType<typeof contactErrors>];
 							const invalid = issue?.name === name;
-							const caption = index === undefined || type === "packaging" ? label : label + " " + (index + 1);
 							if (options[type]) {
 								const description = type === "currency" ? "currencyName" : type === "incoterms" ? "incotermsName" : undefined;
 								return (
 									<CatalogPicker
 										key={name}
 										name={name}
-										label={caption}
+										label={label}
 										pending={pending.has(name)}
 										placeholder={"Cerca " + label}
 										entries={options[type]}
@@ -541,71 +413,9 @@ export function GroupsForm ({
 									/>
 								);
 							}
-							if (weights && index !== undefined && (key === "net" || key === "gross" || key === "tare")) {
-								return (
-									<label key={name}>
-										{label}
-										<Measure unit={unit}>
-											<input
-												name={name}
-												aria-label={caption}
-												inputMode="decimal"
-												readOnly={key === "net"}
-												value={weights[key]}
-												aria-invalid={missing.has(name) || invalid || undefined}
-												aria-describedby={invalid ? "field-error" : undefined}
-												onChange={(event) => {
-													if (key === "net") return;
-													const other = key === "tare" ? "gross" : "tare";
-													setValue(`boxes.${index}.${other}`, "", { shouldDirty: true });
-													setValue(`boxes.${index}.${key}`, event.target.value, { shouldDirty: true });
-												}}
-											/>
-										</Measure>
-										{invalid && <span className={s.fieldError} id="field-error">{issue.message}</span>}
-									</label>
-								);
-							}
-							const input = {
-								...register(name),
-								title: error || undefined,
-								"data-pending": pending.has(name) || undefined,
-								"aria-invalid": missing.has(name) || invalid || !!error || undefined,
-								"aria-describedby": invalid ? "field-error" : undefined,
-							};
-							if (type === "check")
-								return (
-									<label key={name} className={s.check}>
-										<input type="checkbox" {...input} />
-										{label}
-									</label>
-								);
-							return (
-								<label
-									key={name}
-									className={type === "area" || key.endsWith("Notes") ? s.fullRow : undefined}
-								>
-									{label}
-									{type === "area" ? (
-										<textarea rows={2} {...input} />
-									) : (
-										<Measure unit={unit}>
-											<input
-												{...input}
-												aria-label={caption}
-												readOnly={key === "mem" ? !canPack : key === "address" && !!watch("recipientAddressId")}
-												type={key === "email" ? "email" : type === "date" ? "date" : "text"}
-												inputMode={type === "decimal" ? "decimal" : undefined}
-											/>
-										</Measure>
-									)}
-									{invalid && (
-										<span className={s.fieldError} id="field-error">
-											{issue.message}
-										</span>
-									)}
-								</label>
-							);
+							return <BasicField key={name} name={name} label={label} type={type} unit={unit}
+							                   readOnly={key === "address" && !!watch("recipientAddressId")} error={error}
+							                   missing={missing} pending={pending} issue={issue}/>;
 						})}
 					</div>
 				</fieldset>
@@ -614,103 +424,6 @@ export function GroupsForm ({
 	);
 }
 
-export function display (n?: Big | null) {
-	return n?.toFixed().replace(".", ",") ?? "—";
-}
-
-export function product (a: string, b: string) {
-	const x = numberOf(a),
-		y = numberOf(b);
-	return x && y ? x.times(y) : null;
-}
-
-export function total (values: (Big | null)[]) {
-	if (!values.length || values.includes(null)) return null;
-	return values.reduce<Big>((sum, value) => sum.plus(value!), new Big(0));
-}
-
-export function contentWeight (lines: Line[], contents: Box["contents"]) {
-	return total(lines.filter(({ id }) => contents[id]).map(({ id, unitWeight }) => product(unitWeight, contents[id])));
-}
-
-// Keep the operator's input verbatim while typing. Saved pairs use tare as the fixed packaging weight.
-export function boxWeights (lines: Line[], boxes: Box[]) {
-	const children = new Map<string, Box[]>();
-	for (const box of boxes) {
-		if (!box.parentId) continue;
-		const group = children.get(box.parentId) ?? [];
-		group.push(box);
-		children.set(box.parentId, group);
-	}
-	const results = new Map<Box, ReturnType<typeof resolveWeights>>();
-
-	function calculate (box: Box): ReturnType<typeof resolveWeights> {
-		const saved = results.get(box);
-		if (saved) return saved;
-		const nested = children.get(box.id);
-		const weight = nested
-			? total(nested.map((child) => numberOf(calculate(child).gross)))
-			: contentWeight(lines, box.contents);
-		const result = resolveWeights(box, weight);
-		results.set(box, result);
-		return result;
-	}
-
-	return boxes.map(calculate);
-}
-
-function resolveWeights (box: Box, weight: Big | null) {
-	const net = weight ? display(weight) : "";
-	const tare = numberOf(box.tare);
-	const gross = numberOf(box.gross);
-	if (box.tare) return { net, tare: box.tare, gross: weight && tare?.gte(0) ? display(weight.plus(tare)) : "" };
-	return {
-		net,
-		gross: box.gross || "",
-		tare: weight && gross && gross.gte(weight) ? display(gross.minus(weight)) : ""
-	};
-}
-
-export function boxTitle (box: Box, index: number) {
-	return box.boxId?.trim() || "Collo " + (index + 1);
-}
-
-function weightIssue (box: Box, calculatedNet: string, index: number): Issue | undefined {
-	const name = "boxes." + index + ".";
-	const prefix = boxTitle(box, index) + " · ";
-	if (box.tare) {
-		if (!numberOf(box.tare)?.gte(0)) return {
-			name: name + "tare",
-			message: prefix + "La tara deve essere un numero non negativo."
-		};
-	} else if (box.gross) {
-		const gross = numberOf(box.gross);
-		const net = numberOf(calculatedNet);
-		if (!gross?.gte(0)) return {
-			name: name + "gross",
-			message: prefix + "Il lordo deve essere un numero non negativo."
-		};
-		if (net && gross.lt(net)) return {
-			name: name + "gross",
-			message: prefix + "Il peso lordo non può essere inferiore al netto di " + display(net) + " kg."
-		};
-	}
-}
-
-export function weightError ({ lines, boxes }: Values) {
-	const weights = boxWeights(lines, boxes);
-	for (const [index, box] of boxes.entries()) {
-		const issue = weightIssue(box, weights[index].net, index);
-		if (issue) return issue;
-	}
-}
-
-export function packed (boxes: Box[], id: string, except?: number) {
-	return boxes.reduce(
-		(sum, b, i) => (i === except ? sum : sum.plus(numberOf(b.contents[id]) ?? 0)),
-		new Big(0),
-	);
-}
 
 export function readyToConsolidate (lines: Line[], boxes: Box[]) {
 	return lines.length > 0 && boxes.length > 0 && boxes.every((box) => box.mem?.trim()) &&
@@ -718,33 +431,4 @@ export function readyToConsolidate (lines: Line[], boxes: Box[]) {
 			const quantity = numberOf(line.quantity);
 			return quantity && quantity.gt(0) && packed(boxes, line.id).eq(quantity);
 		});
-}
-
-export function allocationError ({ lines, boxes }: Values): Issue | undefined {
-	const residual = lines.map((line) => numberOf(line.quantity));
-	for (const [index, b] of boxes.entries()) {
-		for (const [i, l] of lines.entries()) {
-			const raw = b.contents[l.id];
-			if (!raw) continue;
-			const name = "boxes." + index + ".contents." + l.id;
-			const qty = numberOf(raw);
-			const label =
-				boxTitle(b, index) + ", riga " + (i + 1) + " · " + (l.code || l.description || "Merce");
-			if (!qty?.gt(0))
-				return { name, message: label + ": inserisci una quantità positiva o svuota il campo." };
-			const remaining = residual[i];
-			if (!remaining)
-				return {
-					name: "lines." + i + ".quantity",
-					message: label + ": inserisci la quantità totale nella scheda Merce.",
-				};
-			if (qty.gt(remaining))
-				return {
-					name,
-					message:
-						label + ": quantità superiore al residuo di " + quantityLabel(display(remaining), l.unit) + ".",
-				};
-			residual[i] = remaining.minus(qty);
-		}
-	}
 }
