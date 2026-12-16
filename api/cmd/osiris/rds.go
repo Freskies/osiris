@@ -101,9 +101,10 @@ func (a auth) drafts(w http.ResponseWriter, r *http.Request) {
 	var result json.RawMessage
 	if r.Method == "GET" {
 		if r.Pattern == "GET /api/approvals/{id}" {
-			err = a.db.QueryRowContext(ctx, approvalDetail, user.Username, false, id).Scan(&result)
+			err = a.db.QueryRowContext(ctx, approvalDetail, user.Username, false, false, id).Scan(&result)
 		} else if r.URL.Path == "/api/approvals" {
-			err = a.db.QueryRowContext(ctx, approvalList, user.Username, r.URL.Query().Get("firma") == "mia").Scan(&result)
+			filter := r.URL.Query().Get("firma")
+			err = a.db.QueryRowContext(ctx, approvalList, user.Username, filter == "mia" || filter == "scrivania", filter == "scrivania").Scan(&result)
 		} else if r.URL.Path == "/api/rds/approvers" {
 			filters := r.URL.Query()
 			err = a.db.QueryRowContext(ctx, approverDirectory, user.Username, filters.Get("role"), filters["site"]).Scan(&result)
@@ -132,7 +133,7 @@ func (a auth) drafts(w http.ResponseWriter, r *http.Request) {
 		FROM rds_counters WHERE substr(prefix,8)=coalesce(s.short_code,upper(s.id))
 	),'{}') end) ORDER BY s.name)
 	FROM rds_sites s JOIN rds_access a ON a.site_id=s.id WHERE a.username=$1),'[]'),
-	'approvalCount', (SELECT count(distinct draft_id) FROM pending_approvals WHERE username=$1),
+	'approvalCount', (SELECT count(distinct draft_id) FROM approval_queue WHERE username=$1 AND on_desk),
 	'deskCount', (SELECT count(*)`+deskScope+`))`, user.Username).Scan(&result)
 		} else {
 			err = a.db.QueryRowContext(ctx, "SELECT "+draftFields+" || d.body"+visibleDrafts+"WHERE d.id::text=$2", user.Username, id).Scan(&result)

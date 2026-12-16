@@ -15,13 +15,17 @@ const roles = [
 ] as const;
 
 type Role = typeof roles[number]["code"];
-type Grant = { role: Role; sites: string[]; responsible: boolean };
+type Grant = { role: Role; sites: string[]; responsibleSites: string[]; responsible: boolean };
 type PermissionsData = { isAdmin: boolean; sites: { id: string; name: string }[]; roles: Grant[]; version: number };
 type Props = {
 	username: string;
 	close: () => void;
 	refresh: () => void;
 };
+
+function toggle (sites: string[], id: string, checked: boolean) {
+	return checked ? [...sites, id] : sites.filter((site) => site !== id);
+}
 
 export function roleNames (codes: string[]) {
 	return roles.filter(({ code }) => codes.includes(code)).map(({ label }) => label).join(", ") || "Nessuno";
@@ -64,10 +68,12 @@ export function Permissions ({ username, close, refresh }: Props) {
 	}
 	function describe (grant?: Grant) {
 		if (!grant) return "Disabilitato";
-		const scope = grant.role === "urs"
-			? sites.filter((item) => grant.sites.includes(item.id)).map((item) => item.name).join(", ") || "Nessuna sede"
-			: "Tutte le sedi";
-		return scope + (grant.responsible ? " · di competenza" : " · assistenza");
+		if (grant.role === "urs") {
+			return sites.filter(({ id }) => grant.sites.includes(id))
+				.map(({ id, name }) => name + (grant.responsibleSites.includes(id) ? " · di competenza" : " · assistenza"))
+				.join(", ") || "Nessuna sede";
+		}
+		return "Tutte le sedi" + (grant.responsible ? " · di competenza" : " · assistenza");
 	}
 
 	for (const { code, label } of roles) {
@@ -135,36 +141,51 @@ export function Permissions ({ username, close, refresh }: Props) {
 							<div>
 								<label>
 									<input type="checkbox" checked={!!grant} onChange={(e) => update(code,
-										e.target.checked ? { role: code, responsible: false, sites: [] } : undefined,
+										e.target.checked ? { role: code, responsible: false, sites: [], responsibleSites: [] } : undefined,
 									)}/>
 									<strong>{label}</strong>
 								</label>
 								<small>{scope}</small>
 							</div>
-							<label>
+							{code !== "urs" && <label>
 								<input type="checkbox" disabled={!grant} checked={grant?.responsible ?? false}
 									aria-label={"Di competenza · " + label}
 									onChange={(e) => grant && update(code, { ...grant, responsible: e.target.checked })}/>
 								Di competenza
-							</label>
+							</label>}
 							{code === "urs" && office && (
 								<fieldset className={s.site}>
 									<legend>Sedi dell’ufficio ({office.sites.length} di {sites.length})</legend>
 									<button type="button" onClick={() => update("urs", {
-										...office, sites: office.sites.length === sites.length ? [] : sites.map((item) => item.id),
+										...office,
+										responsibleSites: office.sites.length === sites.length ? [] : office.responsibleSites,
+										sites: office.sites.length === sites.length ? [] : sites.map((item) => item.id),
 									})}>
 										{office.sites.length === sites.length ? "Deseleziona tutte" : "Seleziona tutte"}
 									</button>
 									<div className={s.options}>
 										{sites.map(({ id, name }) => (
-											<label key={id}>
-												<input type="checkbox" checked={office.sites.includes(id)}
-													onChange={(e) => update("urs", {
-														...office,
-														sites: e.target.checked ? [...office.sites, id] : office.sites.filter((site) => site !== id),
-													})}/>
-												{name}
-											</label>
+											<div key={id} className={s.siteRow}>
+												<label>
+													<input type="checkbox" checked={office.sites.includes(id)}
+														onChange={(e) => update("urs", {
+															...office,
+															sites: toggle(office.sites, id, e.target.checked),
+															responsibleSites: office.responsibleSites.filter((site) => site !== id),
+														})}/>
+													{name}
+												</label>
+												<label>
+													<input type="checkbox" disabled={!office.sites.includes(id)}
+														aria-label={"Di competenza · " + name}
+														checked={office.responsibleSites.includes(id)}
+														onChange={(e) => update("urs", {
+															...office,
+															responsibleSites: toggle(office.responsibleSites, id, e.target.checked),
+														})}/>
+													Di competenza
+												</label>
+											</div>
 										))}
 									</div>
 									{missingSites && <p role="alert">Seleziona almeno una sede per l’ufficio.</p>}

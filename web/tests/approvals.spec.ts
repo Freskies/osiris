@@ -204,7 +204,7 @@ test("la Scrivania apre le due firme prima delle bozze e nasconde i blocchi vuot
 					},
 				});
 			case "/api/approvals":
-				if (url.searchParams.get("firma") !== "mia") return route.fulfill({ status: 400 });
+				if (url.searchParams.get("firma") !== "scrivania") return route.fulfill({ status: 400 });
 				return route.fulfill({ json: { items } });
 			default:
 				return route.fulfill({ status: 404 });

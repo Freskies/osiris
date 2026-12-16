@@ -240,8 +240,10 @@ blocco della pratica. Ogni decisione aggiorna la versione. Il gruppo successivo 
 precedente. All’ultima firma basta un rifiuto per chiudere la RdS come **Rifiutata**, altrimenti diventa
 **Autorizzata**.
 
-La Scrivania e il filtro personale condividono `GET /api/approvals?firma=mia`. Il server seleziona la prima posizione
-ancora da firmare per pratica dalla stessa vista del conteggio. Le liste si aggiornano ogni 30 secondi a finestra
+Il filtro personale usa `GET /api/approvals?firma=mia` e include le firme in assistenza.
+La Scrivania usa `firma=scrivania` e mostra la prima firma pertinente per pratica nel turno attivo.
+Una nomina personale compare anche senza ruoli. Per una firma di ruolo serve la competenza per quel ruolo
+in almeno una delle sedi della firma. Le liste si aggiornano ogni 30 secondi a finestra
 attiva.
 
 Da una RdS rifiutata, **Crea nuova RdS in bozza** copia i dati e l’ordine degli approvatori nella revisione

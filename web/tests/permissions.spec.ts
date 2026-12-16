@@ -32,13 +32,15 @@ test("site roles separate desk work from manual access", async ({ page, browser 
 	await checkbox("Roma").check();
 	await checkbox("Torino").check();
 	await checkbox("Custom & Logistics").check();
-	await checkbox("Di competenza · " + office).check();
+	await checkbox("Di competenza · Roma").check();
 	await page.getByRole("button", { name: "Salva permessi" }).click();
 	await expect(page.getByText("Permessi salvati.")).toBeVisible();
 	await page.getByRole("button", { name: "Tutti gli utenti" }).click();
 	await page.reload();
 	await page.getByRole("button", { name: "Permessi di " + user }).click();
 	await expect(responsible).toBeChecked();
+	await expect(checkbox("Di competenza · Roma")).toBeChecked();
+	await expect(checkbox("Di competenza · Torino")).not.toBeChecked();
 	await expect(checkbox("Torino")).toBeChecked();
 	await expect(checkbox("Custom & Logistics")).toBeChecked();
 

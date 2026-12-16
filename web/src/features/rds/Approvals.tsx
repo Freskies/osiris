@@ -21,12 +21,12 @@ type Request = Pick<RecordData, "id" | "number" | "version" | "requester" | "rec
 	decision: "approve" | "reject" | null;
 };
 
-export function useApprovals (user: string, enabled: boolean, mine: boolean) {
+export function useApprovals (user: string, enabled: boolean, filter: "mia" | "scrivania" | undefined) {
 	const { query } = useCustom<{ items: Request[] }>({
 		url: "/api/approvals",
-		config: mine ? { query: { firma: "mia" } } : undefined,
+		config: filter ? { query: { firma: filter } } : undefined,
 		method: "get",
-		queryOptions: { queryKey: ["approvals", user, mine], enabled, retry: false, refetchInterval: 30000 },
+		queryOptions: { queryKey: ["approvals", user, filter], enabled, retry: false, refetchInterval: 30000 },
 	});
 	return query;
 }
@@ -34,7 +34,7 @@ export function useApprovals (user: string, enabled: boolean, mine: boolean) {
 export function Approvals ({ locked, user, refresh }: { locked: boolean; user: string; refresh: () => void }) {
 	const [params] = useSearchParams();
 	const mine = params.get("firma") === "mia";
-	const query = useApprovals(user, !locked, mine);
+	const query = useApprovals(user, !locked, mine ? "mia" : undefined);
 	return <ApprovalPanel query={query} mine={mine} locked={locked} refresh={refresh}/>;
 }
 

@@ -6,19 +6,24 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 )
 
 type roleGrant struct {
-	Role        string   `json:"role"`
-	Responsible bool     `json:"responsible"`
-	Sites       []string `json:"sites"`
+	Role             string   `json:"role"`
+	Responsible      bool     `json:"responsible"`
+	ResponsibleSites []string `json:"responsibleSites"`
+	Sites            []string `json:"sites"`
 }
 
 const sitesJSON = `COALESCE((SELECT jsonb_agg(jsonb_build_object('id',id,'name',name) ORDER BY name,id)
 	FROM rds_sites),'[]')`
 
 const rolesJSON = `COALESCE((SELECT jsonb_agg(jsonb_build_object(
-	'role', role_code, 'sites', sites, 'responsible', is_responsible) ORDER BY role_code)
+	'role', role_code, 'sites', sites, 'responsible', is_responsible,
+	'responsibleSites', ARRAY(SELECT site_id FROM user_urs_sites s
+		WHERE s.username=u.username AND s.is_responsible AND user_role_settings.role_code='urs'
+		ORDER BY site_id)) ORDER BY role_code)
 	FROM user_role_settings WHERE username=u.username), '[]')`
 
 func (a auth) permissions(w http.ResponseWriter, r *http.Request) {
@@ -112,7 +117,8 @@ func (a auth) permissions(w http.ResponseWriter, r *http.Request) {
 func replaceRoles(w http.ResponseWriter, ctx context.Context, tx *sql.Tx, username string, grants []roleGrant) bool {
 	const remove = "DELETE FROM user_roles WHERE username=$1"
 	const add = "INSERT INTO user_roles(username,role_code,is_responsible) VALUES($1,$2,$3)"
-	const sites = "INSERT INTO user_urs_sites(username,site_id) SELECT $1,id FROM rds_sites WHERE id=ANY($2::text[])"
+	const sites = `INSERT INTO user_urs_sites(username,site_id,is_responsible)
+		SELECT $1,id,id=ANY(coalesce($3::text[],'{}')) FROM rds_sites WHERE id=ANY($2::text[])`
 	invalid := func() bool { problem(w, 400, "invalid_role", "Verifica ruoli e sedi dell’ufficio."); return false }
 	failure := func() bool { problem(w, 503, "unavailable", "Permessi non disponibili."); return false }
 	seen := map[string]bool{}
@@ -126,11 +132,11 @@ func replaceRoles(w http.ResponseWriter, ctx context.Context, tx *sql.Tx, userna
 		seen[grant.Role] = true
 		switch grant.Role {
 		case "urs":
-			if len(grant.Sites) == 0 {
+			if len(grant.Sites) == 0 || grant.Responsible {
 				return invalid()
 			}
 		case "rds", "customs":
-			if len(grant.Sites) != 0 {
+			if len(grant.Sites) != 0 || len(grant.ResponsibleSites) != 0 {
 				return invalid()
 			}
 		default:
@@ -140,7 +146,14 @@ func replaceRoles(w http.ResponseWriter, ctx context.Context, tx *sql.Tx, userna
 			return failure()
 		}
 		if grant.Role == "urs" {
-			res, err := tx.ExecContext(ctx, sites, username, grant.Sites)
+			responsible := make(map[string]bool)
+			for _, site := range grant.ResponsibleSites {
+				if responsible[site] || !slices.Contains(grant.Sites, site) {
+					return invalid()
+				}
+				responsible[site] = true
+			}
+			res, err := tx.ExecContext(ctx, sites, username, grant.Sites, grant.ResponsibleSites)
 			if err != nil {
 				return failure()
 			}

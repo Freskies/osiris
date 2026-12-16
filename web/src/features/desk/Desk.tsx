@@ -45,7 +45,7 @@ export function Desk ({
 	const listFilters = useColumnFilters();
 	const url = (offset: number, distinct = "") =>
 		"/api/rds/query?" + new URLSearchParams({ q: search, offset: String(offset), distinct });
-	const approvals = useApprovals(user, !list && !locked, true);
+	const approvals = useApprovals(user, !list && !locked, "scrivania");
 	const { data, rows, remote, retry, refetch } = useListPages(
 		["rds", list ? "list" : "desk", user, list ? search : "", list ? listFilters.values : null],
 		async (offset) => {

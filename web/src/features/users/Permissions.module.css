@@ -30,9 +30,19 @@
 
 .options {
 	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
-	gap: 12px;
 	padding: 8px 0;
+}
+
+.siteRow {
+	display: flex;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	column-gap: 16px;
+	border-bottom: 1px solid var(--line);
+}
+
+.siteRow label {
+	min-height: 44px;
 }
 
 .site {

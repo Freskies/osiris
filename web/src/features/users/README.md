@@ -5,8 +5,9 @@
 1. Seleziona **Aggiungi utente** e inserisci nome utente e password. Spunta **Amministratore** solo per chi
 	deve gestire utenti e tabelle.
 2. **Crea utente e assegna ruoli** registra l’account senza ruoli operativi e apre la configurazione individuale.
-3. Abilita i ruoli e scegli quali sono di competenza. Solo per l’Ufficio Ricezione & Spedizione seleziona
-	almeno una sede. Verifica le modifiche e premi **Salva permessi**.
+3. Abilita i ruoli. Per l’Ufficio Ricezione & Spedizione seleziona almeno una sede e spunta **Di competenza**
+	solo nelle sedi in cui l’operatore deve ricevere attività in Scrivania. Le altre sedi abilitate restano disponibili
+	per l’assistenza. Per RdS e Custom & Logistics la spunta vale per tutte le sedi. Premi **Salva permessi**.
 
 [UserManagement](UserManagement.tsx) carica gli utenti con Refine e mantiene i filtri di
 [ListView](../../shared/list/README.md) quando si torna all’elenco. [Permissions](Permissions.tsx) gestisce
@@ -22,6 +23,10 @@ La [migrazione 13](../../../../db/migrations/00013_operational_roles.sql) raggru
 Conserva la competenza se era attiva per tutte le sedi precedenti del ruolo. In caso di valori misti la disattiva.
 Ogni ruolo migrato riceve le sue capacità complete, anche se prima era in sola lettura. Il rollback ricostruisce
 le righe per sede a partire dai ruoli attuali e non può ripristinare differenze storiche tra le sedi.
+
+La [migrazione 23](../../../../db/migrations/00023_site_responsibility.sql) copia la competenza URS su ogni sede
+già abilitata. Il campo `responsibleSites` contiene solo sedi presenti in `sites`. Togliere una sede rimuove anche
+la sua competenza. Il rollback conserva la competenza globale solo se tutte le sedi sono di competenza.
 
 `POST /api/users` crea l’utente e registra l’operazione in audit nella stessa transazione.
 `GET` e `PUT /api/users/permissions?username=…` sono riservati ad Admin. La scrittura sostituisce le assegnazioni

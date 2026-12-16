@@ -86,7 +86,7 @@ func (a auth) ready(w http.ResponseWriter, r *http.Request) {
 	err := a.db.QueryRowContext(r.Context(), `
 		SELECT to_regclass('app_users') IS NOT NULL AND to_regclass('login_sessions') IS NOT NULL
 			AND to_regclass('permission_audit') IS NOT NULL AND to_regclass('user_role_settings') IS NOT NULL
-			AND to_regclass('pending_approvals') IS NOT NULL AND to_regclass('rds_sites') IS NOT NULL AND to_regclass('rds_access') IS NOT NULL
+			AND to_regclass('approval_queue') IS NOT NULL AND to_regclass('rds_sites') IS NOT NULL AND to_regclass('rds_access') IS NOT NULL
 			AND to_regclass('rds_drafts') IS NOT NULL AND to_regclass('material_units') IS NOT NULL
 			AND to_regclass('reference_entries') IS NOT NULL AND to_regclass('phone_regions') IS NOT NULL
 	`).Scan(&schemaReady)

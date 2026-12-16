@@ -427,9 +427,20 @@ func TestDatabaseLogin(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer db.Exec("DELETE FROM rds_drafts WHERE id=$1", row.ID)
-			if _, err := db.Exec("INSERT INTO user_urs_sites(username,site_id) VALUES ('admin','torino')"); err != nil {
+			checkDesk := func(want int) {
+				t.Helper()
+				list := request("GET", "/api/approvals?firma=scrivania", "", admin, 200)
+				directory := request("GET", "/api/rds", "", admin, 200)
+				var counts struct{ ApprovalCount int }
+				if json.Unmarshal(directory.Body.Bytes(), &counts) != nil || counts.ApprovalCount != want || strings.Count(list.Body.String(), row.ID) != want {
+					t.Fatal(counts, list.Body.String())
+				}
+			}
+			checkDesk(0)
+			if _, err := db.Exec("INSERT INTO user_urs_sites(username,site_id,is_responsible) VALUES ('admin','torino',true)"); err != nil {
 				t.Fatal(err)
 			}
+			checkDesk(1)
 			list := request("GET", "/api/approvals", "", admin, 200)
 			if strings.Count(list.Body.String(), row.ID) != 1 {
 				t.Fatal(list.Body.String())
@@ -443,8 +454,8 @@ func TestDatabaseLogin(t *testing.T) {
 			}
 		})
 		t.Run("warehouse packing through approval", func(t *testing.T) {
-			if _, err := db.Exec(`INSERT INTO user_roles VALUES ('admin','urs',true);
-				INSERT INTO user_urs_sites(username,site_id) VALUES ('admin','test-site')`); err != nil {
+			if _, err := db.Exec(`INSERT INTO user_roles VALUES ('admin','urs',false);
+				INSERT INTO user_urs_sites(username,site_id,is_responsible) VALUES ('admin','test-site',true)`); err != nil {
 				t.Fatal(err)
 			}
 			defer db.Exec("DELETE FROM user_roles WHERE username='admin' AND role_code='urs'")
@@ -498,6 +509,50 @@ func TestDatabaseLogin(t *testing.T) {
 				t.Fatal(reopened.Body.String())
 			}
 		})
+		t.Run("personal approval in support after warehouse signature", func(t *testing.T) {
+			if _, err := db.Exec(`INSERT INTO user_roles VALUES ('admin','rds',false), ('admin','urs',false),
+				('admin','customs',false), ('created-test','urs',false);
+				INSERT INTO user_urs_sites(username,site_id,is_responsible)
+				VALUES ('admin','test-site',false), ('created-test','test-site',true)`); err != nil {
+				t.Fatal(err)
+			}
+			defer db.Exec("DELETE FROM user_roles WHERE username='admin' OR (username='created-test' AND role_code='urs')")
+			res := request("POST", "/api/rds", signatureDraft+`"approvers":[{"role":"urs","sites":["test-site"],"sequence":"1"},{"username":"admin","sequence":"2"}]}`, operator, 201)
+			var row struct{ ID string }
+			if err := json.Unmarshal(res.Body.Bytes(), &row); err != nil {
+				t.Fatal(err)
+			}
+			defer db.Exec("DELETE FROM rds_drafts WHERE id=$1", row.ID)
+			path := "/api/approvals/" + row.ID
+			checkAdmin := func(position, count int) {
+				t.Helper()
+				var directory struct{ ApprovalCount int }
+				info := request("GET", "/api/rds", "", admin, 200)
+				if json.Unmarshal(info.Body.Bytes(), &directory) != nil || directory.ApprovalCount != count {
+					t.Fatal(info.Body.String())
+				}
+				list := request("GET", "/api/approvals?firma=scrivania", "", admin, 200)
+				if strings.Count(list.Body.String(), row.ID) != count {
+					t.Fatal(list.Body.String())
+				}
+				mine := request("GET", "/api/approvals?firma=mia", "", admin, 200)
+				var result struct {
+					Items []struct {
+						ID       string
+						Position int
+					}
+				}
+				if json.Unmarshal(mine.Body.Bytes(), &result) != nil || len(result.Items) != 1 ||
+					result.Items[0].ID != row.ID || result.Items[0].Position != position {
+					t.Fatal(mine.Body.String())
+				}
+			}
+			checkAdmin(1, 0)
+			request("POST", path, `{"version":1,"position":2,"decision":"approve"}`, admin, 403)
+			request("POST", path, `{"version":1,"position":1,"decision":"approve"}`, operator, 200)
+			checkAdmin(2, 1)
+			request("POST", path, `{"version":2,"position":2,"decision":"approve"}`, admin, 200)
+		})
 		t.Run("parallel approvals", func(t *testing.T) {
 			const draft = signatureDraft
 			request("POST", "/api/rds", draft+`"approvers":[]}`, operator, 422)
@@ -510,6 +565,9 @@ func TestDatabaseLogin(t *testing.T) {
 			request("PUT", "/api/rds/"+row.ID, `{"siteId":"test-site","version":1,"reason":"Cambio"}`, operator, 409)
 			path := "/api/approvals/" + row.ID
 			defer db.Exec("DELETE FROM rds_drafts WHERE id=$1", row.ID)
+			if list := request("GET", "/api/approvals?firma=scrivania", "", admin, 200); !strings.Contains(list.Body.String(), row.ID) {
+				t.Fatal(list.Body.String())
+			}
 			check := func(cookie *http.Cookie, position int, reversible bool) {
 				t.Helper()
 				mine := request("GET", "/api/approvals?firma=mia", "", cookie, 200)
@@ -744,7 +802,8 @@ func TestDatabaseLogin(t *testing.T) {
 			t.Fatal(err)
 		}
 		path := "/api/rds/" + draft.ID
-		request("PUT", endpoint, `{"version":2,"roles":[{"sites":["role-test"],"role":"urs","responsible":true}]}`, admin, 200)
+		request("PUT", endpoint, `{"version":2,"roles":[{"sites":["role-test"],"role":"urs","responsibleSites":["other-test"]}]}`, admin, 400)
+		request("PUT", endpoint, `{"version":2,"roles":[{"sites":["role-test"],"role":"urs","responsibleSites":["role-test"]}]}`, admin, 200)
 		checkMatrix("cmr,ddc,ex,im,rds,stock", "cmr,ddc,stock", true)
 		request("GET", "/api/rds/"+outside.ID, "", operator, 404)
 		if strings.Contains(request("POST", "/api/rds/query?offset=0", "{}", operator, 200).Body.String(), outside.ID) {
@@ -770,7 +829,7 @@ func TestDatabaseLogin(t *testing.T) {
 		request("PUT", path+"/boxes", update, operator, 403)
 		request("PUT", endpoint, `{"version":4,"roles":[]}`, admin, 200)
 		request("GET", path, "", operator, 404)
-		request("PUT", endpoint, `{"version":5,"roles":[{"role":"rds"},{"role":"urs","sites":["role-test"],"responsible":true},{"role":"customs"}]}`, admin, 200)
+		request("PUT", endpoint, `{"version":5,"roles":[{"role":"rds"},{"role":"urs","sites":["role-test"],"responsibleSites":["role-test"]},{"role":"customs"}]}`, admin, 200)
 		request("POST", "/api/rds", strings.Replace(marked, "role-test", "other-test", 1), operator, 403)
 		if _, err := db.Exec("INSERT INTO rds_sites(id,name) VALUES ('future-test','Future')"); err != nil {
 			t.Fatal(err)

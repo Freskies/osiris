@@ -30,8 +30,8 @@ Il badge della Scrivania somma i conteggi di tutti i blocchi prima dei filtri. `
 richieste rifiutate e richieste da consolidare. `approvalCount` aggiunge le RdS in attesa della propria firma.
 
 Il conteggio `approvalCount` collega la Scrivania alle [approvazioni](../rds/README.md#approvazioni).
-Include le firme attive assegnate all’utente anche se non può creare RDS. Rimane distinto dal conteggio delle attività
-di competenza.
+Conta ogni RdS una sola volta. Al proprio turno una nomina personale appare sempre, anche senza ruoli.
+Per le firme URS serve la competenza in almeno una delle sedi richieste. Anche il consolidamento compare solo nelle sedi di competenza. In Approvazioni restano le firme in assistenza.
 
 Per modificare la visualizzazione di Consegna cambia `render`. Mantieni in `value` la data civile per i confronti. Il
 collegamento alla pratica usa `self` restituito dall’API. Il comando **Nuova RDS** appare solo nella lista

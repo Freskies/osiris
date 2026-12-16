@@ -31,8 +31,9 @@ const ownDecisions = `SELECT draft_id,position,role_code,rejection FROM rds_appr
 const approvalScope = ` FROM rds_drafts d JOIN rds_sites s ON s.id=d.site_id
 LEFT JOIN rds_access a ON a.site_id=d.site_id AND a.username=$1
 LEFT JOIN LATERAL (
-	(SELECT position,role_code,NULL::text AS decision FROM pending_approvals
-		WHERE draft_id=d.id AND username=$1 ORDER BY position LIMIT 1)
+	(SELECT position,role_code,NULL::text AS decision FROM approval_queue
+		WHERE draft_id=d.id AND username=$1 AND (NOT $3::boolean OR on_desk)
+		ORDER BY position LIMIT 1)
 	UNION ALL
 	SELECT position,role_code,CASE WHEN rejection IS NULL THEN 'approve' ELSE 'reject' END
 	FROM (` + ownDecisions + `) own WHERE draft_id=d.id AND d.status='In Firma' AND NOT $2::boolean
@@ -51,7 +52,7 @@ const approvalList = `SELECT jsonb_build_object('items',coalesce(jsonb_agg(jsonb
 const approvalDetail = `SELECT jsonb_build_object(
 	'record',` + draftFields + ` || d.body || jsonb_build_object('actions',array['read']),
 	'site',jsonb_build_object('id',s.id,'name',s.name,'code',coalesce(s.short_code,upper(s.id)))
-) || ` + catalogData + approvalScope + ` AND d.id::text=$3 LIMIT 1`
+) || ` + catalogData + approvalScope + ` AND d.id::text=$4 LIMIT 1`
 
 func submitApprovals(ctx context.Context, tx *sql.Tx, id, site string, body draftBody) error {
 	if len(body.Lines) == 0 || len(body.Approvers) == 0 {

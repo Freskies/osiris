@@ -3,8 +3,8 @@ BEGIN;
 CREATE TEMP TABLE demo_sites (old_id text, new_id text) ON COMMIT DROP;
 INSERT INTO demo_sites VALUES ('demo-to','torino'), ('demo-mi','gorgonzola');
 UPDATE rds_drafts SET site_id=new_id FROM demo_sites WHERE site_id=old_id;
-INSERT INTO user_urs_sites (username, site_id)
-SELECT username, new_id FROM user_urs_sites JOIN demo_sites ON site_id=old_id ON CONFLICT DO NOTHING;
+INSERT INTO user_urs_sites (username, site_id, is_responsible)
+SELECT username, new_id, is_responsible FROM user_urs_sites JOIN demo_sites ON site_id=old_id ON CONFLICT DO NOTHING;
 DELETE FROM user_urs_sites USING demo_sites WHERE site_id=old_id;
 DELETE FROM rds_sites USING demo_sites WHERE id=old_id;
 

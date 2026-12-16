@@ -21,7 +21,8 @@ Regole confermate il 15 dicembre 2026. Questa pagina sostituisce le ipotesi su p
 
 ## Di competenza
 
-Ogni ruolo ha una sola spunta, valida nell’intero ambito del ruolo. Se attiva, l’operatore riceve in Scrivania e
+RdS e Custom & Logistics hanno una spunta globale. L’Ufficio ha una spunta per ogni sede abilitata.
+Se attiva, l’operatore riceve in Scrivania e
 nelle notifiche automatiche le attività pertinenti a quel ruolo. Se disattiva, può svolgerle entrando nel settore.
 Nessuna spunta abilita nuove operazioni. Una nomina esplicita come approvatore resta possibile anche per chi
 presta assistenza. Mettere in firma e firmare sono due azioni distinte.
@@ -37,6 +38,7 @@ La [migrazione 13](../../db/migrations/00013_operational_roles.sql) definisce la
 `rds_workflow_permissions` distingue invio di una bozza e consolidamento di una pratica autorizzata.
 Il controllo del ruolo va sempre accompagnato dalla verifica dello stato e dei requisiti dell’azione in transazione.
 
-Oggi la Scrivania mostra le bozze personali quando RdS è di competenza. L’invio in firma, le approvazioni,
-il consolidamento, i moduli merci e dogana e le altre notifiche richiedono i rispettivi flussi applicativi.
-Le regole qui sopra descrivono anche quelle funzioni future.
+La [migrazione 23](../../db/migrations/00023_site_responsibility.sql) separa la competenza per sede dell’Ufficio.
+La Scrivania mostra bozze e rifiutate personali per il ruolo RdS e consolidamenti per l’Ufficio nelle sedi di competenza.
+Per le firme di ruolo verifica la competenza per quel ruolo in almeno una sede richiesta. La [migrazione 24](../../db/migrations/00024_personal_approval_desk.sql)
+mostra sempre le nomine personali al proprio turno. In Approvazioni si può firmare anche in assistenza.
