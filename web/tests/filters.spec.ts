@@ -9,11 +9,11 @@ function rdsQuery (route: Route, rows: { requester: string; materials: number; d
 		if (!row.requester.includes(params.get("q") ?? "")) return false;
 		if (Array.isArray(filters.requester) && !filters.requester.includes(row.requester)) return false;
 		const { materials, delivery } = filters;
-		if (materials && !Array.isArray(materials) && (
+		if (materials && "kind" in materials && (
 			(materials.min && row.materials < Number(materials.min.replace(",", "."))) ||
 			(materials.max && row.materials > Number(materials.max.replace(",", ".")))
 		)) return false;
-		return !delivery || Array.isArray(delivery) || (row.delivery &&
+		return !delivery || !("kind" in delivery) || (row.delivery &&
 			(!delivery.min || row.delivery >= delivery.min) && (!delivery.max || row.delivery <= delivery.max));
 	});
 	const field = params.get("distinct");
@@ -280,4 +280,96 @@ test("La Scrivania usa solo le attività assegnate dal server", async ({ page })
 	await expect(page.locator("tbody tr")).toContainText("R-1");
 	await expect(page.getByRole("link", { name: /Scrivania/ })).toContainText("1");
 	expect(paths).not.toContain("/api/rds/query");
+});
+
+test("Opzioni a cursore, esclusione singola e ricerca remota", async ({ page }) => {
+	const base = process.env.FILTER_TEST_URL;
+	test.skip(!base, "Richiede il frontend di prova");
+	const options = Array.from({ length: 250 }, (_, i) => "MAT" + String(i).padStart(3, "0"));
+	const queries: string[] = [];
+	const filters: unknown[] = [];
+	await page.route("**/api/**", route => {
+		const req = route.request();
+		const { pathname, searchParams: p } = new URL(req.url());
+		if (pathname === "/api/session") return route.fulfill({
+			json: {
+				authenticated: true,
+				username: "admin",
+				isAdmin: true,
+				expiresAt: Date.now() / 1000 + 600
+			}
+		});
+		if (!pathname.startsWith("/api/tables/materials")) return route.fulfill({ json: { sites: [], items: [] } });
+		if (p.has("distinct")) {
+			const values = options.filter(v => v > (p.get("optionAfter") ?? "") && v.includes(p.get("optionQuery") ?? ""));
+			return route.fulfill({ json: { options: values.slice(0, 100), hasMore: values.length > 100 } });
+		}
+		if (req.method() === "POST") filters.push(req.postDataJSON());
+		queries.push(p.get("q") ?? "");
+		return route.fulfill({ json: { items: [{ code: "MAT000", name: "Valve" }], total: 1, nextCursor: null } });
+	});
+	await page.goto(base + "/admin/tabelle?tabella=materials");
+	await page.getByRole("button", { name: "Codice", exact: true }).click();
+	const panel = page.locator(":popover-open");
+	const boxes = panel.getByRole("checkbox");
+	await expect(boxes).toHaveCount(100);
+	await panel.getByText("MAT000", { exact: true }).click();
+	await expect.poll(() => filters.at(-1)).toEqual({ code: { contains: "", exclude: ["MAT000"], include: [] } });
+	await panel.getByText("MAT099", { exact: true }).scrollIntoViewIfNeeded();
+	await expect(boxes).toHaveCount(200);
+	await panel.getByRole("textbox").fill("MAT1");
+	await panel.getByRole("button", { name: "Solo risultati" }).click();
+	await expect.poll(() => filters.at(-1)).toEqual({ code: { contains: "MAT1", exclude: [], include: [] } });
+	await page.keyboard.press("Escape");
+	const field = page.getByLabel("Cerca nei dati");
+	await field.pressSequentially("Valve");
+	await expect.poll(() => queries.at(-1)).toBe("Valve");
+	expect(queries.filter(Boolean)).toEqual(["Valve"]);
+});
+
+test("La lista lunga conserva il focus e ripristina i blocchi scorrendo indietro", async ({ page }) => {
+	const base = process.env.FILTER_TEST_URL;
+	test.skip(!base, "Richiede il frontend di prova");
+	const total = process.env.LONG_LIST_TEST ? 10000 : 350;
+	if (total === 10000) test.setTimeout(180000);
+	const cursors: string[] = [];
+	await page.route("**/api/**", route => {
+		const { pathname, searchParams: p } = new URL(route.request().url());
+		if (pathname === "/api/session") return route.fulfill({
+			json: {
+				authenticated: true,
+				username: "admin",
+				isAdmin: true,
+				expiresAt: Date.now() / 1000 + 600
+			}
+		});
+		if (pathname !== "/api/tables/parties") return route.fulfill({ json: { sites: [], items: [] } });
+		const after = p.get("after") ?? "";
+		cursors.push(after);
+		const start = Number(after);
+		const items = Array.from({ length: 25 }, (_, i) => ({
+			code: String(start + i + 1),
+			name: "Ditta " + (start + i + 1)
+		}));
+		return route.fulfill({
+			json: {
+				items,
+				total: after ? null : total,
+				nextCursor: start + 25 < total ? String(start + 25) : null
+			}
+		});
+	});
+	await page.setViewportSize({ width: 1280, height: 600 });
+	await page.goto(base + "/admin/tabelle");
+	const edit = (n: number) => page.getByRole("button", { name: "Modifica " + n, exact: true });
+	await edit(1).focus();
+	for (let n = 25; n <= total; n += 25) await edit(n).scrollIntoViewIfNeeded();
+	await expect(edit(1)).toBeFocused();
+	await expect(edit(101)).toHaveCount(0);
+	await edit(total).focus();
+	await expect(edit(1)).toHaveCount(0);
+	expect(await page.locator("tbody tr").count()).toBeLessThan(150 + total / 50);
+	await page.locator("thead").scrollIntoViewIfNeeded();
+	await expect(edit(1)).toBeVisible();
+	expect(cursors).toEqual(Array.from({ length: total / 25 }, (_, i) => i ? String(i * 25) : ""));
 });

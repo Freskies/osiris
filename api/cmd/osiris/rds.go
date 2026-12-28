@@ -43,7 +43,9 @@ const draftFields = `jsonb_build_object('id',d.id,'siteId',d.site_id,'requester'
 const materialSearch = `SELECT jsonb_build_object('items',coalesce((
 	SELECT jsonb_agg(m) FROM (
 		SELECT code,description,unit FROM materials
-		WHERE strpos(lower(code),lower($2))>0 OR strpos(lower(description),lower($2))>0
+		WHERE ($3::text IS NULL OR lower(code || ' ' || description || coalesce(' ' || status,'') ||
+			coalesce(' ' || source_unit,'')) LIKE lower($3) ESCAPE chr(92))
+		AND (strpos(lower(code),lower($2))>0 OR strpos(lower(description),lower($2))>0)
 		ORDER BY (lower(code)=lower($2)) DESC, (strpos(lower(code),lower($2))=1) DESC, code
 		LIMIT 60
 	) m
@@ -118,11 +120,12 @@ func (a auth) drafts(w http.ResponseWriter, r *http.Request) {
 				offset = 0
 			}
 			err = a.db.QueryRowContext(ctx, partySearch, user.Username, term, r.URL.Query().Get("selected"), offset,
-				r.URL.Query().Get("recipient") == "true", r.URL.Query().Get("code")).Scan(&result)
+				r.URL.Query().Get("recipient") == "true", r.URL.Query().Get("code"), pickerPattern(term)).Scan(&result)
 		} else if r.URL.Path == "/api/rds/catalogs" {
 			err = a.db.QueryRowContext(ctx, rdsCatalogs, user.Username, r.URL.Query().Get("version")).Scan(&result)
 		} else if r.URL.Path == "/api/rds/materials" {
-			err = a.db.QueryRowContext(ctx, materialSearch, user.Username, strings.TrimSpace(r.URL.Query().Get("q"))).Scan(&result)
+			term := strings.TrimSpace(r.URL.Query().Get("q"))
+			err = a.db.QueryRowContext(ctx, materialSearch, user.Username, term, pickerPattern(term)).Scan(&result)
 		} else if r.URL.Path == "/api/rds/accounting" {
 			err = a.db.QueryRowContext(ctx, accountingCatalog, user.Username).Scan(&result)
 		} else if r.URL.Path == "/api/desk" {

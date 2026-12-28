@@ -38,6 +38,7 @@ func newHandler(db *sql.DB, webDir string, secure bool) http.Handler {
 		mux.HandleFunc(method+" /api/tables/{kind}", auth.requireAdmin(auth.tables))
 	}
 	mux.HandleFunc("POST /api/tables/{kind}/query", auth.requireAdmin(auth.queryTables))
+	mux.HandleFunc("POST /api/tables/{kind}/export", auth.requireAdmin(auth.exportTable))
 	mux.HandleFunc("GET /api/users/permissions", auth.requireAdmin(auth.permissions))
 	mux.HandleFunc("PUT /api/users/permissions", auth.requireAdmin(auth.permissions))
 	mux.HandleFunc("POST /api/rds/boxes/fit", auth.drafts)

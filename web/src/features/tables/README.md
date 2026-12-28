@@ -23,7 +23,7 @@ Se la richiesta fallisce, Riprova conserva le righe già visibili.
 ```mermaid
 flowchart TD
 	Q[Ricerca, direzione e filtri] --> P[Blocchi di 25 righe]
-	Q --> CSV[Esportazione a blocchi]
+	Q --> CSV[Esportazione da un solo snapshot]
 	Q --> O[Escludi il filtro della colonna aperta]
 	O --> V[Valori distinti autorizzati]
 	P --> L[ListView]
@@ -41,6 +41,29 @@ La conferma usa lo stesso invio del pulsante Salva per mantenere i controlli sui
 Senza selezioni l’adattatore Simple REST riceve i parametri GET in `query`. Con selezioni la richiesta POST usa
 `/api/tables/{kind}/query`, parametri nell’URL e array di valori nel corpo. Il parametro `distinct` richiede al server i
 valori disponibili oltre le righe caricate. Questo evita di perdere valori quando il risultato supera le 25 righe.
+
+## Ricerca e scorrimento
+
+Il testo passa al server dopo 300 ms di pausa. Invio e cancellazione sono immediati. L’esportazione aspetta
+che il termine sia applicato. La lista riceve 25 voci per volta e riparte dal codice dell’ultima riga ricevuta.
+Il totale e i conteggi Intrastat arrivano alla prima pagina.
+
+**Esporta** invia una sola richiesta amministrativa `POST /api/tables/{kind}/export` con ricerca e direzione
+nell’URL, filtri e colonne ordinate nel corpo. Il [server](../../../../api/cmd/osiris/catalog_csv.go) applica le
+condizioni della lista e legge tutte le righe in una transazione di sola lettura `REPEATABLE READ`. Il file riflette
+i dati visibili alla prima lettura, anche se qualcuno li modifica durante il download. Il browser riceve il CSV
+tramite il dataProvider e lo salva solo dopo aver ricevuto la risposta completa.
+
+La [migrazione 27](../../../../db/migrations/00027_catalog_search.sql) estende gli indici a tutte le altre
+anagrafiche. Per campi collegati, la [ricerca](../../../../api/cmd/osiris/catalog_search.go) unisce gli ID
+trovati nei campi locali e nei codici collegati, poi verifica l’intera frase. Cambiando le proiezioni aggiornare
+insieme espressioni SQL, indici tramite nuova migrazione e [test](../../../../api/cmd/osiris/catalog_test.go).
+
+Su Materiali la [migrazione 26](../../../../db/migrations/00026_list_search.sql) indicizza codice, descrizione,
+stato e unità con trigrammi. Mantenere identici ordine, spazi e trattamento dei null nel SQL e nell’indice.
+Solo il menu Stato di Materiali senza altre condizioni riusa per dieci secondi le opzioni dello stesso utente.
+I cataloghi modificabili ricaricano le opzioni alla riapertura. Per le regole di selezione vedi i
+[filtri collegati](../../shared/list/FILTERS.md).
 
 ## Cataloghi merce
 

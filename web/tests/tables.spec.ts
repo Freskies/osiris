@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { readFile } from "node:fs/promises";
 import { saveDraft } from "./saveDraft";
 
 test("Modifica nominativo con rotella e conferma di chiusura", async ({ page }) => {
@@ -187,8 +188,17 @@ test("Admin gestisce i nominativi e distingue le tipologie Intrastat", async ({ 
 	await page.getByLabel("Cerca nei dati").fill(code);
 	await expect(page.getByRole("row").filter({ hasText: code }).getByRole("cell", { name: "Milano" })).toBeVisible();
 	const event = page.waitForEvent("download");
+	const exported = page.waitForRequest(req => req.method() === "POST" && req.url().includes("/api/tables/parties/export?"));
 	await page.getByRole("button", { name: "Esporta", exact: true }).click();
-	expect((await event).suggestedFilename()).toMatch(/Nominativi.*\.csv/);
+	const file = await event;
+	expect(file.suggestedFilename()).toMatch(/Nominativi.*\.csv/);
+	expect(new URL((await exported).url()).searchParams.get("q")).toBe(code);
+	const csv = await readFile(await file.path(), "utf8");
+	const lines = csv.split("\r\n");
+	expect(lines).toHaveLength(2);
+	expect(lines[0]).toContain('"Ragione sociale"');
+	expect(lines[1]).toContain('"' + code + '"');
+	expect(lines[1]).toContain('"Milano"');
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.getByRole("button", { name: "Menu", exact: true }).click();
 	await nav.getByRole("link", { name: "Tabelle" }).click();

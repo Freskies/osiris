@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -51,29 +52,23 @@ const rdsMatches = `WITH entries AS (
 		d.body->>'recipient' AS recipient,nullif(d.body->>'delivery','') AS delivery,
 		jsonb_array_length(d.body->'lines') AS materials` + visibleDrafts + `
 	JOIN rds_sites s ON s.id=d.site_id
-), matches AS (
+), projected AS (
 	SELECT *,ref||' '||coalesce(nullif(recipient,''),'Destinatario da indicare') AS number
 	FROM entries
+), matches AS NOT MATERIALIZED (
+	SELECT * FROM projected
 	WHERE ($2::text='' OR strpos(lower(concat_ws(' ',ref,id,requester,coalesce(recipient,''),site)),lower($2))>0)
-	AND ($3::text[] IS NULL OR ref||' '||coalesce(nullif(recipient,''),'Destinatario da indicare')=ANY($3))
-	AND ($4::text[] IS NULL OR site=ANY($4))
-	AND ($5::text[] IS NULL OR requester=ANY($5))
-	AND ($6::text[] IS NULL OR status=ANY($6))
-	AND ($7::text='' OR delivery >= $7)
-	AND ($8::text='' OR delivery <= $8)
-	AND ($9::text='' OR materials >= nullif($9,'')::numeric)
-	AND ($10::text='' OR materials <= nullif($10,'')::numeric)
-) `
+	AND ($3::text='' OR delivery >= $3)
+	AND ($4::text='' OR delivery <= $4)
+	AND ($5::text='' OR materials >= nullif($5,'')::numeric)
+	AND ($6::text='' OR materials <= nullif($6,'')::numeric)
+`
 
-const rdsPage = `, page AS (
-	SELECT id FROM matches ORDER BY updated_at DESC,id LIMIT 25 OFFSET $11
-) SELECT jsonb_build_object('total',(SELECT count(*) FROM matches),
-	'items',coalesce(jsonb_agg(` + summaryFields + ` ORDER BY d.updated_at DESC,d.id),'[]'))` +
-	visibleDrafts + ` JOIN page ON page.id=d.id`
+var cursorID = regexp.MustCompile(`^[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$`)
 
 func (a auth) queryRDS(w http.ResponseWriter, r *http.Request, user string) {
 	var filters struct {
-		Number, Site, Requester, Status []string
+		Number, Site, Requester, Status textSelection
 		Delivery, Materials             listRange
 	}
 	q := r.URL.Query()
@@ -86,16 +81,45 @@ func (a auth) queryRDS(w http.ResponseWriter, r *http.Request, user string) {
 		bad()
 		return
 	}
-	args := []any{user, q.Get("q"), filters.Number, filters.Site, filters.Requester, filters.Status,
-		filters.Delivery.Min, filters.Delivery.Max, strings.ReplaceAll(filters.Materials.Min, ",", "."),
+	args := []any{user, q.Get("q"), filters.Delivery.Min, filters.Delivery.Max, strings.ReplaceAll(filters.Materials.Min, ",", "."),
 		strings.ReplaceAll(filters.Materials.Max, ",", ".")}
-	var stmt string
-	switch field := q.Get("distinct"); field {
+	bind := func(v any) string { args = append(args, v); return "$" + strconv.Itoa(len(args)) }
+	field := q.Get("distinct")
+	stmt := rdsMatches
+	for name, filter := range map[string]textSelection{"number": filters.Number, "site": filters.Site, "requester": filters.Requester, "status": filters.Status} {
+		if name != field && (filter.Values != nil || filter.Contains != "" || len(filter.Exclude)+len(filter.Include) > 0) {
+			stmt += " AND " + filter.condition(name, bind)
+		}
+	}
+	stmt += ")"
+	switch field {
 	case "":
-		stmt = rdsMatches + rdsPage
-		args = append(args, offset)
+		total := "(SELECT count(*) FROM matches)"
+		start, cursor := "", ""
+		if q.Get("paging") == "cursor" {
+			offset = 0
+			if q.Has("after") {
+				date, id, ok := strings.Cut(q.Get("after"), "|")
+				stamp, err := time.Parse(time.RFC3339Nano, date)
+				if !ok || err != nil || !cursorID.MatchString(id) {
+					bad()
+					return
+				}
+				ts := bind(stamp)
+				start = " WHERE (updated_at<" + ts + " OR (updated_at=" + ts + " AND id>" + bind(id) + "::uuid))"
+				total = "NULL::bigint"
+			}
+			cursor = `,'nextCursor',CASE WHEN EXISTS(SELECT 1 FROM block OFFSET 25) THEN
+			(SELECT to_char(updated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')||'|'||id
+			 FROM page ORDER BY updated_at ASC,id DESC LIMIT 1) END`
+		}
+		stmt += ", block AS (SELECT id,updated_at FROM matches" + start + " ORDER BY updated_at DESC,id LIMIT 26 OFFSET " + bind(offset) +
+			`), page AS (SELECT * FROM block ORDER BY updated_at DESC,id LIMIT 25)
+		SELECT jsonb_build_object('total',` + total + cursor + `,
+		'items',coalesce(jsonb_agg(` + summaryFields + ` ORDER BY d.updated_at DESC,d.id),'[]'))` +
+			visibleDrafts + " JOIN page ON page.id=d.id"
 	case "number", "site", "requester", "status":
-		stmt = rdsMatches + `SELECT jsonb_build_object('options',coalesce(jsonb_agg(DISTINCT ` + field + `),'[]')) FROM matches`
+		stmt += listOptions("matches", field, q, bind)
 	default:
 		bad()
 		return

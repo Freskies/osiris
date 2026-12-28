@@ -99,6 +99,7 @@ const partySearch = `SELECT jsonb_build_object('items',coalesce((
    FROM parties p
    WHERE (obsolete_on IS NULL OR obsolete_on > current_date)
      AND ($6 = '' OR code=$6)
+	AND ($7::text IS NULL OR lower(catalog_text(` + partySearchFields + `)) LIKE lower($7) ESCAPE chr(92))
      AND (strpos(lower(concat_ws(' ',name,name2)),lower($2)) > 0
           OR strpos(lower(code),lower($2)) > 0)
    ORDER BY ($3 <> '' AND btrim(concat_ws(' ',name,name2))=$3) DESC,

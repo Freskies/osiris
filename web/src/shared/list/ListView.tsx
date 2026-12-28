@@ -1,5 +1,5 @@
 import filterStyles from "./ColumnFilters.module.css";
-import { type Key, type ReactNode, useEffect, useRef } from "react";
+import { type Key, type ReactNode, useEffect, useRef, useState } from "react";
 import { ColumnFilter, type OptionsRequest } from "./ColumnFilters";
 import { useColumnFilters, type Filter } from "./useColumnFilters";
 import s from "./ListView.module.css";
@@ -37,6 +37,35 @@ type Props<Row> = {
 	empty?: ReactNode;
 } & ({ remote: Remote; unit: string; filters: FilterState } | { remote?: undefined; filters?: FilterState });
 
+// Keep measured table sections as spacers. Rows may wrap and have different heights.
+function RowBlock ({ virtual, children, span }: {
+	virtual: boolean;
+	children: () => ReactNode;
+	span: number;
+}) {
+	const body = useRef<HTMLTableSectionElement>(null);
+	const [height, setHeight] = useState(0);
+	const [focused, setFocused] = useState(false);
+	useEffect(() => {
+		const element = body.current;
+		if (!element || !virtual || focused) return;
+		const observer = new IntersectionObserver(([entry]) => {
+			setHeight(entry.isIntersecting ? 0 : entry.boundingClientRect.height);
+		}, { rootMargin: "1000px 0px" });
+		observer.observe(element);
+		return () => observer.disconnect();
+	}, [virtual, focused]);
+	return (
+		<tbody ref={body} onFocus={() => setFocused(true)}
+		       onBlur={(event) => {if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);}}>
+		{virtual && height > 0 && !focused ?
+			<tr aria-hidden="true">
+				<td colSpan={span} style={{ height, padding: 0, border: 0 }}/>
+			</tr> : children()}
+		</tbody>
+	);
+}
+
 export function ListView<Row> ({
 	                               label,
 	                               columns,
@@ -60,7 +89,7 @@ export function ListView<Row> ({
 	const records = rows.map((row, index) => ({
 		row,
 		index,
-		cells: Object.fromEntries(columns.map((col) => [col.key, col.value(row, index)])),
+		cells: remote ? {} : Object.fromEntries(columns.map((col) => [col.key, col.value(row, index)])),
 	}));
 	const visible = remote
 		? records
@@ -101,10 +130,40 @@ export function ListView<Row> ({
 		);
 	}
 
+	function renderRows (from: number, to: number) {
+		return visible.slice(from, to).map(({ row, index, cells }) => (
+			<tr key={rowKey(row)} aria-rowindex={remote ? index + 2 : undefined}
+			    className={openRow === true ? s.openRow : openRow ? s.clickable : undefined}
+			    onClick={typeof openRow === "function" ? (event) => {
+				    if (event.target instanceof Element && !event.target.closest("button, a, input, select, textarea")) {
+					    openRow(row);
+				    }
+			    } : undefined}>
+				{columns.map((col) => {
+					const raw = remote ? col.value(row, index) : cells[col.key];
+					const content = col.render
+						? col.render(row, index)
+						: raw === "" || raw == null
+							? "—"
+							: String(raw);
+					return col.rowHeader ? (
+						<th key={col.key} scope="row">
+							{content}
+						</th>
+					) : (
+						<td key={col.key}>{content}</td>
+					);
+				})}
+				{actions && <td>{actions(row)}</td>}
+			</tr>
+		));
+	}
+
 	return (
 		<>
 			<div className={s.scroll} tabIndex={0} role="region" aria-label={label}>
-				<table aria-label={label} aria-busy={remote?.busy} className={s.table} style={{ minWidth }}>
+				<table aria-label={label} aria-busy={remote?.busy} aria-rowcount={remote ? total + 1 : undefined}
+				       className={s.table} style={{ minWidth }}>
 					<colgroup>
 						{widths.map((width, i) => (
 							<col key={i} style={{ width: (100 * width) / minWidth + "%" }}/>
@@ -116,33 +175,12 @@ export function ListView<Row> ({
 						{actions && <th aria-label="Azioni"/>}
 					</tr>
 					</thead>
-					<tbody>
-					{visible.map(({ row, index, cells }) => (
-						<tr key={rowKey(row)} className={openRow === true ? s.openRow : openRow ? s.clickable : undefined}
-						    onClick={typeof openRow === "function" ? (event) => {
-							    if (event.target instanceof Element && !event.target.closest("button, a, input, select, textarea")) {
-								    openRow(row);
-							    }
-						    } : undefined}>
-							{columns.map((col) => {
-								const raw = cells[col.key];
-								const content = col.render
-									? col.render(row, index)
-									: raw === "" || raw == null
-										? "—"
-										: String(raw);
-								return col.rowHeader ? (
-									<th key={col.key} scope="row">
-										{content}
-									</th>
-								) : (
-									<td key={col.key}>{content}</td>
-								);
-							})}
-							{actions && <td>{actions(row)}</td>}
-						</tr>
-					))}
-					</tbody>
+					{remote ? Array.from({ length: Math.ceil(visible.length / 50) }, (_, i) => (
+						<RowBlock key={rowKey(visible[i * 50].row)}
+						          virtual={visible.length > 250 && (i + 1) * 50 <= visible.length} span={widths.length}>
+							{() => renderRows(i * 50, i * 50 + 50)}
+						</RowBlock>
+					)) : <tbody>{renderRows(0, visible.length)}</tbody>}
 				</table>
 			</div>
 			{!visible.length && (empty === undefined ? <p>Nessun risultato.</p> : empty)}

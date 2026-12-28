@@ -144,7 +144,8 @@ function Workspace ({ user, logout, locked }: { user: Identity; logout: () => vo
 					<Route path="/approvazioni" element={<Approvals locked={locked} user={user.username}
 					                                                refresh={() => void query.refetch()}/>}/>
 					<Route path="/admin/tabelle"
-					       element={user.isAdmin ? <Tables/> : <p role="alert">Accesso non consentito.</p>}/>
+					       element={user.isAdmin ? <Tables user={user.username}/> :
+						       <p role="alert">Accesso non consentito.</p>}/>
 					<Route
 						path="/admin"
 						element={

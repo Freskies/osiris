@@ -2,7 +2,13 @@ import { useState } from "react";
 import { numberOf } from "../decimal";
 
 export type Range = { kind: "number" | "date"; min: string; max: string };
-export type Filter = Range | string[];
+export type TextRule = { contains: string; exclude: string[]; include: string[] };
+export type Filter = Range | string[] | TextRule;
+
+export function selectedBy (rule: TextRule, value: string) {
+	return rule.include.includes(value) || (!rule.exclude.includes(value) && value.toLowerCase().includes(rule.contains.toLowerCase()));
+}
+
 export type Cells = Record<string, unknown>;
 
 function within (value: string, range: Range) {
@@ -33,7 +39,7 @@ export function useColumnFilters () {
 		return entries.every(([field, filter]) => {
 			if (field === except) return true;
 			const value = String(row[field] ?? "");
-			return filter instanceof Set ? filter.has(value) : within(value, filter);
+			return filter instanceof Set ? filter.has(value) : "contains" in filter ? selectedBy(filter, value) : within(value, filter);
 		});
 	}
 

@@ -11,20 +11,20 @@ import (
 )
 
 func (a auth) tables(w http.ResponseWriter, r *http.Request) {
-	a.tableRequest(w, r, nil)
+	a.tableRequest(w, r, nil, nil)
 }
 
 func (a auth) queryTables(w http.ResponseWriter, r *http.Request) {
 	// Large multi-selections belong in the body, outside the URL.
-	var selections map[string][]string
+	var selections map[string]textSelection
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<20)).Decode(&selections); err != nil || selections == nil {
 		http.Error(w, "Invalid selections", http.StatusBadRequest)
 		return
 	}
-	a.tableRequest(w, r, selections)
+	a.tableRequest(w, r, selections, nil)
 }
 
-func (a auth) tableRequest(w http.ResponseWriter, r *http.Request, selections map[string][]string) {
+func (a auth) tableRequest(w http.ResponseWriter, r *http.Request, selections map[string]textSelection, csvColumns []csvColumn) {
 	kind := r.PathValue("kind")
 	q := r.URL.Query()
 	direction := ""
@@ -94,13 +94,36 @@ func (a auth) tableRequest(w http.ResponseWriter, r *http.Request, selections ma
 			http.Error(w, "Invalid offset", 400)
 			return
 		}
-		// Only fixed projections above can enter the SQL. Column filters use JSON keys as values.
-		param := func(v any) string { args = append(args, v); return "$" + strconv.Itoa(len(args)) }
-		field, term, dir := param(q.Get("field")), param(strings.TrimSpace(q.Get("q"))), param(direction)
-		var conditions strings.Builder
-		for name, values := range selections {
-			// An empty selection excludes every row. Omitting the column includes every value.
-			conditions.WriteString(" AND coalesce(item->>" + param(name) + "::text,'') = ANY(" + param(values) + "::text[])")
+		bind := func(v any) string { args = append(args, v); return "$" + strconv.Itoa(len(args)) }
+		column := func(key string) string {
+			if key == "code" {
+				return "t.code::text"
+			}
+			if kind == "materials" {
+				switch key {
+				case "name":
+					return "t.name"
+				case "source_unit", "status":
+					return "coalesce(t." + key + ",'')"
+				}
+			}
+			return "coalesce(to_jsonb(t)->>" + bind(key) + "::text,'')"
+		}
+		where := " WHERE true"
+		if term := strings.TrimSpace(q.Get("q")); term != "" {
+			if key := q.Get("field"); key != "" {
+				where += " AND " + containsSQL(column(key), term, bind)
+			} else {
+				sourceFilter, rowFilter := catalogSearch(kind, term, bind)
+				source += sourceFilter
+				where += " AND " + rowFilter
+			}
+		}
+		for name, selection := range selections {
+			if name == q.Get("distinct") {
+				continue
+			}
+			where += " AND " + selection.condition(column(name), bind)
 		}
 		for key := range q {
 			name, ok := strings.CutPrefix(key, "filter.")
@@ -108,31 +131,49 @@ func (a auth) tableRequest(w http.ResponseWriter, r *http.Request, selections ma
 			if !ok || value == "" {
 				continue
 			}
-			column := "(item->>" + param(name) + "::text)"
 			if name == "registry" || name == "is_default" {
-				conditions.WriteString(" AND " + column + "=" + param(value))
+				where += " AND " + column(name) + "=" + bind(value)
 			} else {
-				conditions.WriteString(" AND strpos(lower(" + column + "), lower(" + param(value) + "::text))>0")
+				where += " AND " + containsSQL(column(name), value, bind)
 			}
 		}
-		limit := 25
-		if q.Get("export") == "true" {
-			limit = 1000
+		stmt := "WITH matches AS NOT MATERIALIZED (SELECT t.* FROM (" + source + ") t" + where + "), selected AS NOT MATERIALIZED (SELECT * FROM matches"
+		if direction != "" {
+			stmt += " WHERE direction=" + bind(direction)
 		}
-		stmt := `WITH entries AS (SELECT to_jsonb(t) AS item FROM (` + source + `) t),
-  matches AS (SELECT item FROM entries WHERE (` + term + `::text='' OR
-   strpos(lower(CASE WHEN ` + field + `::text='' THEN (SELECT string_agg(value,' ') FROM jsonb_each_text(item))
-    ELSE item->>` + field + `::text END), lower(` + term + `))>0)` + conditions.String() + `),
-  selected AS (SELECT item FROM matches WHERE ` + dir + `::text='' OR item->>'direction'=` + dir + ` )`
+		stmt += ")"
+		if csvColumns != nil {
+			a.writeCatalogCSV(w, r, stmt+" SELECT * FROM selected ORDER BY code::text", args, csvColumns)
+			return
+		}
 		if distinct := q.Get("distinct"); distinct != "" {
-			stmt += ` SELECT jsonb_build_object('options',coalesce(jsonb_agg(v ORDER BY v),'[]'))
-				FROM (SELECT DISTINCT coalesce(item->>` + param(distinct) + `::text,'') AS v FROM selected) opts`
+			stmt += listOptions("selected t", column(distinct), q, bind)
 		} else {
-			stmt += ` SELECT jsonb_build_object('total',(SELECT count(*) FROM selected),
-  'counts',(SELECT jsonb_object_agg(direction,n) FROM
-    (SELECT item->>'direction' AS direction,count(*) n FROM matches WHERE item ? 'direction' GROUP BY 1) counts),
-  'items',coalesce((SELECT jsonb_agg(item) FROM
-    (SELECT item FROM selected ORDER BY item->>'code' LIMIT ` + param(limit) + ` OFFSET ` + param(offset) + `) page),'[]'))`
+			limit := 25
+			if q.Get("export") == "true" {
+				limit = 1000
+			}
+			paged := q.Get("paging") == "cursor"
+			start := ""
+			total := "(SELECT count(*) FROM selected)"
+			counts := "NULL::jsonb"
+			if direction != "" {
+				counts = "(SELECT jsonb_object_agg(direction,n) FROM (SELECT direction,count(*) n FROM matches GROUP BY direction) counts)"
+			}
+			if paged {
+				offset = 0
+				if q.Has("after") {
+					start = " WHERE code::text>" + bind(q.Get("after")) + "::text"
+					total, counts = "NULL::bigint", "NULL::jsonb"
+				}
+			}
+			size := strconv.Itoa(limit)
+			stmt += ", block AS (SELECT * FROM selected" + start + " ORDER BY code::text LIMIT " + strconv.Itoa(limit+1) + " OFFSET " + bind(offset) + "), page AS (SELECT * FROM block ORDER BY code::text LIMIT " + size + ")"
+			cursor := ""
+			if paged {
+				cursor = ",'nextCursor',CASE WHEN EXISTS(SELECT 1 FROM block OFFSET " + size + ") THEN (SELECT code::text FROM page ORDER BY code::text DESC LIMIT 1) END"
+			}
+			stmt += " SELECT jsonb_build_object('total'," + total + ",'counts'," + counts + cursor + ",'items',coalesce((SELECT jsonb_agg(page ORDER BY code::text) FROM page),'[]'))"
 		}
 		var result json.RawMessage
 		if err := a.db.QueryRowContext(r.Context(), stmt, args...).Scan(&result); err != nil {

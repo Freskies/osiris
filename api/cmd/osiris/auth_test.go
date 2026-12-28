@@ -94,6 +94,62 @@ func TestDatabaseLogin(t *testing.T) {
 	checkIdentity(request("GET", "/api/session", "", operator, 200), identity{Authenticated: true, Username: "created-test"})
 	request("POST", "/api/users", string(payload), operator, 403)
 	request("GET", "/api/users", "", operator, 403)
+	t.Run("material cursors and linked options", func(t *testing.T) {
+		if _, err := db.Exec(`INSERT INTO materials(code,description,status,source_unit)
+			SELECT 'CUR'||lpad(i::text,3,'0'),'Valve 5%_X','Open','PZ' FROM generate_series(1,105) i`); err != nil {
+			t.Fatal(err)
+		}
+		defer db.Exec(`DELETE FROM materials WHERE code IN
+			(SELECT 'CUR'||lpad(i::text,3,'0') FROM generate_series(1,105) i)`)
+		const base = "/api/tables/materials/query?paging=cursor&q=CUR"
+		check := func(path, filters string, count int) string {
+			t.Helper()
+			response := request("POST", base+path, filters, admin, 200)
+			var result struct {
+				Items      []struct{ Code string }
+				Options    []string
+				NextCursor string
+				HasMore    bool
+				Total      *int
+			}
+			if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil || len(result.Items)+len(result.Options) != count {
+				t.Fatal(response.Body.String())
+			}
+			if strings.Contains(path, "&after=") && result.Total != nil {
+				t.Fatal("repeated count")
+			}
+			if result.HasMore {
+				return result.Options[len(result.Options)-1]
+			}
+			return result.NextCursor
+		}
+		if check("", "{}", 25) != "CUR025" {
+			t.Fatal("cursor")
+		}
+		check("&after=CUR100", "{}", 5)
+		const options = "&distinct=code&optionLimit=100"
+		if check(options, `{"status":["Open"]}`, 100) != "CUR100" {
+			t.Fatal("options cursor")
+		}
+		check(options+"&optionAfter=CUR100", "{}", 5)
+		check(options+"&optionQuery=99", "{}", 1)
+		check(options, `{"status":[]}`, 0)
+		check("", `{"code":{"contains":"CUR10","exclude":["CUR102"],"include":["CUR001"]}}`, 6)
+		check("", `{"status":{"exclude":["Open"]}}`, 0)
+		request("POST", base, "{}", operator, 403)
+		for _, term := range []string{"5%25_X", "X+Open+PZ", "5%25_Y"} {
+			res := request("GET", "/api/tables/materials?q="+term, "", admin, 200)
+			if strings.Contains(res.Body.String(), "CUR001") != (term != "5%25_Y") {
+				t.Fatal(term, res.Body.String())
+			}
+		}
+	})
+	t.Run("catalog search and export", func(t *testing.T) {
+		testCatalogSearch(t, db, handler, admin)
+		request("POST", "/api/tables/parties/export", "{}", operator, 403)
+		request("POST", "/api/tables/parties/export", "{}", nil, 401)
+		request("POST", "/api/tables/parties/export", `{"filters":{},"columns":[{"key":"id","label":"ID"}]}`, admin, 400)
+	})
 	t.Run("admin tables", func(t *testing.T) {
 		for _, method := range []string{"GET", "POST", "PUT"} {
 			request(method, "/api/tables/parties", "{}", operator, 403)
@@ -108,6 +164,10 @@ func TestDatabaseLogin(t *testing.T) {
 			DELETE FROM parties WHERE code='demo-test-112';
 			DELETE FROM reference_entries WHERE code='demo-test-112'`)
 		sites := request("GET", "/api/tables/sites", "", admin, 200).Body.String()
+		csvSites := request("POST", "/api/tables/sites/export?q=test", `{"filters":{},"columns":[{"key":"code","label":"Codice"}]}`, admin, 200)
+		if csvSites.Body.String() != "\uFEFF\"Codice\"\r\n\"visible-test\"" {
+			t.Fatal(csvSites.Body.String())
+		}
 		if !strings.Contains(sites, "visible-test") || strings.Contains(sites, "hidden-test") {
 			t.Fatal(sites)
 		}
@@ -121,6 +181,13 @@ func TestDatabaseLogin(t *testing.T) {
 		}
 		const path = "/api/tables/intrastat?direction="
 		request("POST", path+"Export", party, admin, 200)
+		const exportBody = `{"filters":{},"columns":[{"key":"code","label":"Codice"}]}`
+		for _, direction := range []string{"Export", "Import"} {
+			file := request("POST", "/api/tables/intrastat/export?q=fittizio&direction="+direction, exportBody, admin, 200)
+			if strings.Contains(file.Body.String(), "demo-test-112") != (direction == "Export") {
+				t.Fatal(file.Body.String())
+			}
+		}
 		request("POST", "/api/tables/parties/query", "{}", operator, 403)
 		options := request("GET", "/api/tables/sites?distinct=code", "", admin, 200).Body.String()
 		if !strings.Contains(options, "visible-test") || strings.Contains(options, "hidden-test") {
@@ -205,6 +272,13 @@ func TestDatabaseLogin(t *testing.T) {
 			}
 			const filters = `{"materials":{"kind":"number","min":"0,5","max":"1"},"delivery":{"kind":"date","max":"2026-12-10"},"site":["Test"]}`
 			first := check("POST", endpoint+"0&q=page", filters, 25, 26)
+			var block struct{ NextCursor string }
+			res := request("POST", endpoint+"0&q=page&paging=cursor", filters, operator, 200)
+			if json.Unmarshal(res.Body.Bytes(), &block) != nil || block.NextCursor == "" {
+				t.Fatal(res.Body.String())
+			}
+			check("POST", endpoint+"0&q=page&paging=cursor&after="+block.NextCursor, filters, 1, 0)
+			request("POST", endpoint+"0&paging=cursor&after=invalid", "{}", operator, 400)
 			last := check("POST", endpoint+"25&q=page", filters, 1, 26)
 			if first == last || last == "" {
 				t.Fatal("duplicate page")
@@ -232,7 +306,7 @@ func TestDatabaseLogin(t *testing.T) {
 		}
 		defer db.Exec("DELETE FROM parties WHERE id='test-party'")
 		request("GET", "/api/rds/parties?q=officina", "", admin, 404)
-		for _, q := range []string{"officina", "t9876"} {
+		for _, q := range []string{"officina", "t9876", "of", "officina+demo"} {
 			res := request("GET", "/api/rds/parties?q="+q, "", operator, 200)
 			if !strings.Contains(res.Body.String(), "Officina Demo") {
 				t.Fatal("party missing")
@@ -357,6 +431,9 @@ func TestDatabaseLogin(t *testing.T) {
 			t.Fatal("missing material, description or normalized unit")
 		}
 		request("GET", "/api/rds/materials?q=test", "", admin, 404)
+		if strings.Contains(request("GET", "/api/rds/materials?q=ricambio+KG", "", operator, 200).Body.String(), "test-sap") {
+			t.Fatal("material picker matched the source unit")
+		}
 		for _, kind := range []string{"materials", "customs_codes"} {
 			request("GET", "/api/tables/"+kind, "", admin, 200)
 			request("POST", "/api/tables/"+kind, "{}", admin, 405)

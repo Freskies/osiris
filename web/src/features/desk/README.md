@@ -18,7 +18,7 @@
 	`GET /api/ddc?desk=true` seleziona le sedi URS di competenza. Ogni RDS nazionale consolidata con colli
 	liberi conta una volta, ogni bozza conta solo per il creatore. `dispatchCount` aggiunge entrambe al badge.
 - In `/rds` sono visibili le RdS consentite dai [ruoli](../../../../documentation/implementation/RUOLI.md), anche in
-	assistenza. `POST /api/rds/query` riceve ricerca e offset
+	assistenza. `POST /api/rds/query` riceve ricerca e cursore
 	nell’URL e i filtri nel corpo. PostgreSQL applica i permessi e i filtri prima di restituire il totale e fino a 25
 	righe ordinate per ultima modifica e ID. [ListView](../../shared/list/README.md) carica altri blocchi scorrendo.
 	Accanto al titolo compare il totale restituito dal server per la ricerca e i filtri attivi, comprese le RDS
@@ -29,6 +29,10 @@ il blocco di partenza. La Scrivania registra la categoria nella voce corrente de
 così cambiare blocco non aggiunge passaggi. Le firme si aprono in una finestra sulla stessa pagina.
 
 In `/rds` la X di [SearchField](../../shared/SearchField.tsx) azzera la ricerca e mantiene i filtri di colonna.
+Invio avvia la ricerca subito, altrimenti si attende una pausa di 300 ms. La prima pagina contiene il totale.
+Il cursore conserva istante di modifica con microsecondi e ID per distinguere le richieste aggiornate insieme.
+Ogni pagina e ogni filtro controllano di nuovo l’accesso. Se un collega modifica una pratica durante lo scorrimento,
+la lista evita duplicati per ID. Aggiorna la vista per riallineare ordine e totale. La Scrivania resta locale.
 
 Il badge della Scrivania somma i conteggi di tutti i blocchi prima dei filtri. `deskCount` comprende bozze,
 richieste rifiutate e richieste da consolidare. `approvalCount` aggiunge le RdS in attesa della propria firma.

@@ -31,5 +31,15 @@ sull’intero insieme autorizzato prima della paginazione. Il contratto attuale 
 La lista RDS accetta anche intervalli inclusivi per Righe e Consegna. Una consegna mancante non rientra in un
 intervallo attivo.
 
+Le richieste remote includono l’utente nella chiave della cache e inviano `optionLimit=100`. Con `hasMore`
+il popup chiede i valori dopo `optionAfter` in ordine PostgreSQL e cerca con `optionQuery` prima del limite.
+Per un elenco completo la ricerca resta locale e usa l’etichetta visualizzata e l’ordine numerico italiano.
+
+Per una selezione ampia, `{contains, exclude, include}` rappresenta i valori contenenti il testo meno le
+esclusioni, più le inclusioni esplicite. Un testo vuoto parte da tutti i valori. “Solo risultati” su un filtro
+paginato segue il termine anche sulle pagine non caricate e sui nuovi dati compatibili. Il contatore nel menu
+si riferisce alle opzioni caricate. Il totale della lista proviene dal server. Le selezioni esplicite continuano
+a usare array. Con filtri locali, date e numeri il comportamento resta invariato.
+
 Verifica [filters.spec.ts](../../../tests/filters.spec.ts) e [tables.spec.ts](../../../tests/tables.spec.ts) anche
 quando modifichi soltanto la resa di una cella.

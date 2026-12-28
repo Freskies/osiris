@@ -66,6 +66,10 @@ aggiornano subito, le altre alla riapertura. Per aggiungere una fonte dati aggio
 Le ricerche dei nominativi e delle sedi usano `/api/rds/parties`. Commesse, programmi, centri di costo e coppie
 CIG/CUP arrivano da `/api/rds/accounting`. Per modificare i dati vedi [Tabelle](../tables/README.md).
 
+Per nominativi e materiali il server usa gli indici delle anagrafiche per restringere i candidati se il termine
+contiene una parola di almeno tre caratteri. Verifica poi i campi del selettore e i permessi RdS.
+Una città da sola non seleziona un nominativo e un’unità di misura da sola non seleziona un materiale.
+
 ## Ricerca nei menu
 
 [CatalogPicker](../../shared/catalog/CatalogPicker.tsx) filtra le voci mentre scrivi. Cerca ogni parola in qualsiasi

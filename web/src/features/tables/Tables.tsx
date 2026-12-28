@@ -1,9 +1,9 @@
-import { SearchField } from "../../shared/SearchField";
+import { SearchField, useListSearch } from "../../shared/SearchField";
 import { CatalogPicker } from "../../shared/catalog/CatalogPicker";
 import { ListView, type Column } from "../../shared/list/ListView";
 import { useColumnFilters } from "../../shared/list/useColumnFilters";
 import { Tabs } from "../../shared/tabs/Tabs";
-import { useListPages } from "../../shared/list/useListPages";
+import { useListPages, type Position } from "../../shared/list/useListPages";
 import { useQueryClient } from "@tanstack/react-query";
 import { getCountryCallingCode, isSupportedCountry, type CountryCode } from "libphonenumber-js/max";
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
@@ -104,24 +104,17 @@ const addressFields = {
 };
 const pairFields = { project: "Codice commessa", cig: "CIG", cup: "CUP" };
 type Row = Record<string, string | boolean | null>;
-type Page = { items: Row[]; total: number; counts: Record<string, number> | null };
+type Page = { items: Row[]; total: number | null; nextCursor?: string | null; counts: Record<string, number> | null };
 
-function download (rows: Row[], columns: Record<string, string>, name: string) {
-	function cell (value: unknown) {
-		const text = String(value ?? "");
-		return '"' + (/^\s*[=+@-]/.test(text) ? "'" : "") + text.replaceAll('"', '""') + '"';
-	}
-
-	const lines = [Object.values(columns), ...rows.map((row) => Object.keys(columns).map((key) => row[key]))];
-	const csv = lines.map((line) => line.map(cell).join(";")).join("\r\n");
+function download (csv: Blob, name: string) {
 	const link = document.createElement("a");
-	link.href = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
+	link.href = URL.createObjectURL(csv);
 	link.download = name + ".csv";
 	link.click();
 	setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
-export function Tables () {
+export function Tables ({ user }: { user: string }) {
 	const [params, setParams] = useSearchParams();
 	const [filter, setFilter] = useState("");
 	const selected = params.get("tabella");
@@ -188,13 +181,14 @@ export function Tables () {
 						</div>
 					</div>
 				</section>
-				<CatalogView key={catalog[0]} catalog={catalog} create={create}/>
+				<CatalogView user={user} key={catalog[0]} catalog={catalog} create={create}/>
 			</div>
 		</>
 	);
 }
 
-function CatalogView ({ catalog: [kind, title, createLabel], create }: {
+function CatalogView ({ user, catalog: [kind, title, createLabel], create }: {
+	user: string;
 	catalog: Catalog;
 	create: Ref<() => void>;
 }) {
@@ -204,7 +198,7 @@ function CatalogView ({ catalog: [kind, title, createLabel], create }: {
 	const parties = kind === "parties";
 	const [direction, switchTo] = useState(intra ? "Export" : "");
 	const filters = useColumnFilters();
-	const [q, search] = useState("");
+	const { query: q, input } = useListSearch();
 	const [editing, edit] = useState<Row>();
 	useImperativeHandle(create, () => () => edit({}), []);
 	const [exporting, setExporting] = useState(false);
@@ -212,8 +206,14 @@ function CatalogView ({ catalog: [kind, title, createLabel], create }: {
 	const base = "/api/tables/" + kind;
 
 	// Simple REST builds the GET query string itself, while POST uses the URL as supplied.
-	function pageRequest (offset: number, exporting = false) {
-		const params = { direction, q, offset: String(offset), export: String(exporting) };
+	function pageRequest ({ offset, after }: Position) {
+		const params: Record<string, string> = {
+			direction,
+			q,
+			paging: "cursor",
+			offset: String(offset)
+		};
+		if (after !== undefined) params.after = after;
 		return filters.active
 			? {
 				url: base + "/query?" + new URLSearchParams(params),
@@ -224,8 +224,12 @@ function CatalogView ({ catalog: [kind, title, createLabel], create }: {
 	}
 
 	const { data, rows, remote, retry, refetch } = useListPages(
-		["tables", kind, direction, q, filters.values],
-		async (offset) => (await dataProvider.custom!<Page>(pageRequest(offset))).data,
+		["tables", user, kind, direction, q, filters.values],
+		async (position, signal) => (await dataProvider.custom!<Page>({
+			...pageRequest(position),
+			meta: { signal }
+		})).data,
+		(row) => String(row.code),
 	);
 
 	function field (key: string, label: string, width: number): Column<Row> {
@@ -294,14 +298,15 @@ function CatalogView ({ catalog: [kind, title, createLabel], create }: {
 		setExporting(true);
 		fail("");
 		try {
-			const rows: Row[] = [];
-			while (rows.length < (data?.total ?? 0)) {
-				const page = await dataProvider.custom!<Page>(pageRequest(rows.length, true));
-				if (!page.data.items.length) break;
-				rows.push(...page.data.items);
-			}
 			const details = parties ? partyFields : kind === "addresses" ? addressFields : {};
-			download(rows, { ...columns, ...details }, title + " " + direction);
+			const headers = Object.entries({ ...columns, ...details }).map(([key, label]) => ({ key, label }));
+			const { data: csv } = await dataProvider.custom!<Blob>({
+				url: base + "/export?" + new URLSearchParams({ direction, q }),
+				method: "post",
+				payload: { filters: filters.values, columns: headers },
+				meta: { responseType: "csv" },
+			});
+			download(csv, title + " " + direction);
 		} catch {
 			fail("Esportazione non riuscita.");
 		} finally {
@@ -323,11 +328,14 @@ function CatalogView ({ catalog: [kind, title, createLabel], create }: {
 						const params = { direction, q, distinct };
 						return Object.keys(selections).length
 							? {
-								url: base + "/query?" + new URLSearchParams(params),
+								user, url: base + "/query?" + new URLSearchParams(params),
 								method: "post",
 								config: { payload: selections },
 							}
-							: { url: base, method: "get", config: { query: params } };
+							: {
+								user, url: base, method: "get", config: { query: params },
+								cacheMs: kind === "materials" && !q && distinct === "status" ? 10000 : 0
+							};
 					},
 				}}
 				actions={kind === "materials" || kind === "customs_codes" ? undefined : (row) => (
@@ -358,7 +366,7 @@ function CatalogView ({ catalog: [kind, title, createLabel], create }: {
 					{data && <b>{intra ? (data.counts?.Export ?? 0) + (data.counts?.Import ?? 0) : data.total}</b>}
 					<button
 						className={app.outline}
-						disabled={!data?.total || exporting}
+						disabled={!data?.total || exporting || input.value !== q}
 						onClick={exportRows}
 					>
 						<Download/>
@@ -371,8 +379,7 @@ function CatalogView ({ catalog: [kind, title, createLabel], create }: {
 							label="Cerca nei dati"
 							clearLabel="Cancella ricerca nei dati"
 							placeholder="Cerca nei dati…"
-							value={q}
-							onChange={search}
+							{...input}
 						/>
 					</div>
 				)}

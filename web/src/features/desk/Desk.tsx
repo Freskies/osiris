@@ -1,7 +1,7 @@
 import { DispatchList, useDispatchList } from "../ddc/DispatchList";
 import { ApprovalPanel, useApprovals } from "../rds/Approvals";
 import desk from "./Desk.module.css";
-import { SearchField } from "../../shared/SearchField";
+import { SearchField, useListSearch } from "../../shared/SearchField";
 import { ListView, type Column } from "../../shared/list/ListView";
 import { useColumnFilters } from "../../shared/list/useColumnFilters";
 import { useEffect, useState } from "react";
@@ -40,7 +40,7 @@ export function Desk ({
 	                      user,
 	                      refresh,
 	                      list,
-	                   }: {
+							 }: {
 	directory: Directory;
 	locked: boolean;
 	user: string;
@@ -49,28 +49,34 @@ export function Desk ({
 }) {
 	const today = new Date();
 	const [day, select] = useState(today);
-	const [search, find] = useState("");
+	const { query: search, input } = useListSearch();
 	const { state } = useLocation();
 	const navigate = useNavigate();
 	const [category, choose] = useState<string | undefined>(state?.deskCategory);
 	const origin = { from: list ? "/rds" : "/" };
 	const listFilters = useColumnFilters();
-	const url = (offset: number, distinct = "") =>
-		"/api/rds/query?" + new URLSearchParams({ q: search, offset: String(offset), distinct });
+	const url = (offset: number, distinct = "", after?: string) =>
+		"/api/rds/query?" + new URLSearchParams({
+			q: search,
+			offset: String(offset),
+			paging: "cursor", ...(after ? { after } : {}),
+			distinct
+		});
 	const approvals = useApprovals(user, !list && !locked, "scrivania");
 	const { data, rows, remote, retry, refetch } = useListPages(
 		["rds", list ? "list" : "desk", user, list ? search : "", list ? listFilters.values : null],
-		async (offset) => {
+		async ({ offset, after }, signal) => {
 			if (!list) {
 				const { data } = await dataProvider.custom!<{ items: Row[] }>({ url: "/api/desk", method: "get" });
 				return { items: data.items, total: data.items.length };
 			}
-			return (await dataProvider.custom!<{ items: Row[]; total: number }>({
-				url: url(offset),
+			return (await dataProvider.custom!<{ items: Row[]; total: number | null; nextCursor?: string | null }>({
+				url: url(offset, "", after), meta: { signal },
 				method: "post",
 				payload: listFilters.values,
 			})).data;
 		},
+		(row) => row.id,
 		!locked && sites.length > 0,
 	);
 	const responsible = sites.some((site) => site.responsible);
@@ -224,8 +230,7 @@ export function Desk ({
 											label="Cerca richieste"
 											clearLabel="Cancella ricerca richieste"
 											placeholder="Cerca pratica, sito, destinatario o richiedente"
-											value={search}
-											onChange={find}
+											{...input}
 										/>
 									</div>
 								) : (
@@ -240,7 +245,7 @@ export function Desk ({
 									remote={list ? {
 										...remote,
 										options: (field, others) => ({
-											url: url(0, field),
+											user, url: url(0, field),
 											method: "post",
 											config: { payload: others },
 										}),

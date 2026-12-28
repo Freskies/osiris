@@ -37,7 +37,14 @@ function Elenco({ righe }: { righe: Riga[] }) {
 	`ListView` osserva il conteggio con `IntersectionObserver` e chiama `remote.loadMore` quando mancano meno di 250 px.
 	Ometti la funzione durante il caricamento, in caso di errore o quando i risultati sono esauriti.
 
-[useListPages](useListPages.ts) accumula i blocchi della vista attiva. Includi nella chiave della query la ricerca,
+[useListPages](useListPages.ts) passa al caricatore la posizione e un AbortSignal da inoltrare come
+`meta.signal` del dataProvider. Passa anche una chiave univoca di riga per eliminare i duplicati.
+Con `paging=cursor` usa `nextCursor` come `after`. Un cursore nullo indica la fine, un cursore assente conserva
+il comportamento a offset dei client precedenti. Il totale della prima pagina resta valido per la vista.
+Per più di 250 righe remote, blocchi di 50 righe lontani oltre 1.000 px dal viewport lasciano un segnaposto
+dell’altezza misurata. Il blocco con il focus resta montato. Le liste locali modificabili restano intere.
+
+Includi nella chiave della query la ricerca,
 i filtri e il contesto di accesso. Il cambio di chiave libera i blocchi inutilizzati. In caso di errore collega
 `retry` al comando Riprova per mantenere le righe già caricate.
 
